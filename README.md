@@ -16,11 +16,15 @@
 1. Connect your phone to the PC using the USB-C cable on the back of the PC.
 2. Enable Developer Options on the phone: Settings → About phone → tap Build number 7 times.
 3. Enable USB debugging: Settings → Developer options → USB debugging → allow on the phone prompt.
-4. Run:
+4. Run with the **dev** flavor so it installs as a separate app alongside the release build:
    ```bash
-   flutter run
+   flutter run --flavor dev
    ```
-5. Flutter will list connected devices — type the number for your phone and press Enter to start the debug build.
+5. Flutter will list connected devices — type the number for your phone and press Enter.
+
+The app appears on your phone as **"Notel Dev"** (package `com.example.notel.dev`), separate from the production **"Notel"** (`com.example.notel`). Both can be installed at the same time.
+
+> **Hot reload** works while the terminal is running: press `r` to reload, `R` for a full restart, `q` to quit.
 
 ### Releasing & APK Builds
 - **Automated GitHub Releases:**
