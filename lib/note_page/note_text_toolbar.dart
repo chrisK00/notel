@@ -34,12 +34,16 @@ class NoteTextToolbar extends StatelessWidget {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: true,
-      builder: (context) => CommentThreadsSheet(
-        noteId: noteId,
-        quotedText: quotedText,
-        startOffset: startOffset,
-        endOffset: endOffset,
+      builder: (context) => Padding(
+        padding: MediaQuery.viewInsetsOf(context),
+        child: CommentThreadsSheet(
+          noteId: noteId,
+          quotedText: quotedText,
+          startOffset: startOffset,
+          endOffset: endOffset,
+        ),
       ),
     );
   }

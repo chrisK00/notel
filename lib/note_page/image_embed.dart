@@ -94,19 +94,22 @@ void _insertImageEmbed(QuillController controller, String imagePath) {
 class ImageEmbedBuilder extends EmbedBuilder {
   const ImageEmbedBuilder();
 
-  static const double _defaultWidth = 300.0;
-  static const double _minWidth = 60.0;
+  /// Sentinel value meaning "fill available width".
+  static const double fullWidth = -1.0;
+  /// Default width for newly inserted images — small so it doesn't dominate.
+  static const double defaultWidth = 80.0;
 
   /// Parse a numeric width from a quill style string like "width:300.0".
-  static double? _parseWidth(String? style) {
-    if (style == null || style.isEmpty) return null;
+  /// Returns [defaultWidth] if no width is stored.
+  static double _parseWidth(String? style) {
+    if (style == null || style.isEmpty) return defaultWidth;
     for (final part in style.split(';')) {
       final kv = part.split(':');
       if (kv.length == 2 && kv[0].trim() == 'width') {
-        return double.tryParse(kv[1].trim());
+        return double.tryParse(kv[1].trim()) ?? defaultWidth;
       }
     }
-    return null;
+    return defaultWidth;
   }
 
   @override
@@ -126,8 +129,7 @@ class ImageEmbedBuilder extends EmbedBuilder {
   ) {
     final imagePath = node.value.data as String;
     final styleAttr = node.style.attributes[Attribute.style.key];
-    final width =
-        _parseWidth(styleAttr?.value as String?) ?? _defaultWidth;
+    final width = _parseWidth(styleAttr?.value as String?);
 
     return _ResizableImage(
       imagePath: imagePath,
@@ -168,6 +170,7 @@ class _ResizableImage extends StatefulWidget {
   });
 
   final String imagePath;
+  /// Pixel width, or [ImageEmbedBuilder.fullWidth] to fill available space.
   final double initialWidth;
   final bool readOnly;
   final ValueChanged<double> onWidthChanged;
@@ -195,61 +198,101 @@ class _ResizableImageState extends State<_ResizableImage> {
     }
   }
 
+  bool get _isFull => _width == ImageEmbedBuilder.fullWidth;
+
   Widget _buildImage() {
     final path = widget.imagePath;
+    final double? explicitWidth = _isFull ? null : _width;
+    Widget img;
     if (path.startsWith('http://') || path.startsWith('https://')) {
-      return Image.network(
+      img = Image.network(
         path,
-        width: _width,
+        width: explicitWidth,
         fit: BoxFit.contain,
         errorBuilder: (_, __, ___) => _buildBroken(),
       );
-    }
-    if (!kIsWeb) {
+    } else if (!kIsWeb) {
       final cleanPath = path.replaceFirst('file://', '');
-      return Image.file(
+      img = Image.file(
         File(cleanPath),
-        width: _width,
+        width: explicitWidth,
         fit: BoxFit.contain,
         errorBuilder: (_, __, ___) => _buildBroken(),
       );
+    } else {
+      img = _buildBroken();
     }
-    return _buildBroken();
+    if (_isFull) {
+      return SizedBox(width: double.infinity, child: img);
+    }
+    return img;
   }
 
   Widget _buildBroken() {
+    final w = _isFull ? double.infinity : _width;
     return Container(
-      width: _width,
+      width: w,
       height: 100,
       decoration: BoxDecoration(
         color: Colors.grey.shade200,
         borderRadius: BorderRadius.circular(8),
       ),
       child: const Center(
-        child:
-            Icon(Icons.broken_image_outlined, size: 48, color: Colors.grey),
+        child: Icon(Icons.broken_image_outlined, size: 48, color: Colors.grey),
       ),
     );
   }
 
-  void _onDragUpdate(DragUpdateDetails details) {
+  /// Shows a size picker bottom sheet and applies the selection.
+  Future<void> _showSizePicker(BuildContext context) async {
     final maxWidth = MediaQuery.of(context).size.width;
-    setState(() {
-      _width = (_width + details.delta.dx)
-          .clamp(ImageEmbedBuilder._minWidth, maxWidth);
-    });
-  }
-
-  void _onDragEnd(DragEndDetails _) {
-    widget.onWidthChanged(_width);
+    final options = <(String, double)>[
+      ('Small (80px)', ImageEmbedBuilder.defaultWidth),
+      ('¼ width', (maxWidth * 0.25).roundToDouble()),
+      ('½ width', (maxWidth * 0.5).roundToDouble()),
+      ('¾ width', (maxWidth * 0.75).roundToDouble()),
+      ('Full width', ImageEmbedBuilder.fullWidth),
+    ];
+    final chosen = await showModalBottomSheet<double>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Text('Image size',
+                  style: Theme.of(ctx).textTheme.titleMedium),
+            ),
+            for (final opt in options)
+              ListTile(
+                title: Text(opt.$1),
+                trailing: (_width == opt.$2 ||
+                        (_isFull &&
+                            opt.$2 == ImageEmbedBuilder.fullWidth))
+                    ? const Icon(Icons.check)
+                    : null,
+                onTap: () => Navigator.pop(ctx, opt.$2),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (chosen != null) {
+      setState(() => _width = chosen);
+      widget.onWidthChanged(chosen);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    // Long-press toggles the action overlay; tap is consumed so Quill editor
+    // does not steal focus and pop the keyboard.
     final imageWidget = GestureDetector(
-      onTap: widget.readOnly
-          ? null
-          : () => setState(() => _selected = !_selected),
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.readOnly ? null : () => setState(() => _selected = !_selected),
+      onLongPress: widget.readOnly ? null : () => _showSizePicker(context),
       child: _buildImage(),
     );
 
@@ -268,36 +311,34 @@ class _ResizableImageState extends State<_ResizableImage> {
         children: [
           imageWidget,
           if (_selected) ...[
-            // Right-edge drag handle for resizing
+            // Size picker button (top-right)
             Positioned(
-              right: 0,
-              top: 0,
-              bottom: 0,
+              top: 4,
+              right: 4,
               child: GestureDetector(
-                onHorizontalDragUpdate: _onDragUpdate,
-                onHorizontalDragEnd: _onDragEnd,
+                onTap: () => _showSizePicker(context),
                 child: Container(
-                  width: 18,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .primary
-                        .withOpacity(0.75),
-                    borderRadius: const BorderRadius.only(
-                      topRight: Radius.circular(6),
-                      bottomRight: Radius.circular(6),
-                    ),
+                    color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.85),
+                    borderRadius: BorderRadius.circular(6),
                   ),
-                  child: const Icon(Icons.drag_handle,
-                      color: Colors.white, size: 14),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.photo_size_select_large, color: Colors.white, size: 14),
+                      SizedBox(width: 4),
+                      Text('resize', style: TextStyle(color: Colors.white, fontSize: 11)),
+                    ],
+                  ),
                 ),
               ),
             ),
             // Delete button
             if (widget.onDelete != null)
               Positioned(
-                top: 0,
-                right: 22,
+                top: 4,
+                right: 90,
                 child: GestureDetector(
                   onTap: widget.onDelete,
                   child: Container(
@@ -306,8 +347,7 @@ class _ResizableImageState extends State<_ResizableImage> {
                       color: Colors.red.shade600,
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.close,
-                        color: Colors.white, size: 14),
+                    child: const Icon(Icons.close, color: Colors.white, size: 14),
                   ),
                 ),
               ),

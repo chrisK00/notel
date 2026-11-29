@@ -7,35 +7,54 @@ function New-IconBitmap([int]$size) {
   $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
   $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
   $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-  $graphics.Clear([System.Drawing.ColorTranslator]::FromHtml('#F8F3ED'))
+
+  # Transparent background — Android launcher applies its own shape mask
+  $graphics.Clear([System.Drawing.Color]::Transparent)
 
   $scale = $size / 1024.0
-  $pen = [System.Drawing.Pen]::new([System.Drawing.ColorTranslator]::FromHtml('#75677F'), 22 * $scale)
-  $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
-  $cover = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#CFC4D9'))
-  $page = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#FFFDF8'))
-  $bookmark = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#D9AD76'))
-  $linePen = [System.Drawing.Pen]::new([System.Drawing.ColorTranslator]::FromHtml('#B9ADBF'), 15 * $scale)
-  $linePen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
-  $linePen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
 
-  [RoundedRectangles]::FillRoundedRectangle($graphics, $cover, [System.Drawing.RectangleF]::new(197*$scale, 154*$scale, 630*$scale, 716*$scale), 94*$scale)
-  [RoundedRectangles]::DrawRoundedRectangle($graphics, $pen, [System.Drawing.RectangleF]::new(197*$scale, 154*$scale, 630*$scale, 716*$scale), 94*$scale)
-  [RoundedRectangles]::FillRoundedRectangle($graphics, $page, [System.Drawing.RectangleF]::new(281*$scale, 227*$scale, 449*$scale, 528*$scale), 38*$scale)
-  [RoundedRectangles]::DrawRoundedRectangle($graphics, $pen, [System.Drawing.RectangleF]::new(281*$scale, 227*$scale, 449*$scale, 528*$scale), 38*$scale)
+  # Rounded square background — deep charcoal, same as the app dark theme
+  $bgBrush = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#1C1B1F'))
+  $radius = 180 * $scale
+  [RoundedRectangles]::FillRoundedRectangle($graphics, $bgBrush, [System.Drawing.RectangleF]::new(0, 0, $size, $size), $radius)
+  $bgBrush.Dispose()
+
+  # Book cover — muted purple matching the app accent
+  $cover = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#7965AF'))
+  $pen = [System.Drawing.Pen]::new([System.Drawing.ColorTranslator]::FromHtml('#D0C4E8'), 18 * $scale)
+  $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
+  [RoundedRectangles]::FillRoundedRectangle($graphics, $cover, [System.Drawing.RectangleF]::new(220*$scale, 160*$scale, 584*$scale, 704*$scale), 80*$scale)
+  [RoundedRectangles]::DrawRoundedRectangle($graphics, $pen, [System.Drawing.RectangleF]::new(220*$scale, 160*$scale, 584*$scale, 704*$scale), 80*$scale)
+  $cover.Dispose()
+
+  # Page insert — slightly lighter surface
+  $page = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#EDE8F5'))
+  [RoundedRectangles]::FillRoundedRectangle($graphics, $page, [System.Drawing.RectangleF]::new(300*$scale, 234*$scale, 408*$scale, 500*$scale), 32*$scale)
+  [RoundedRectangles]::DrawRoundedRectangle($graphics, $pen, [System.Drawing.RectangleF]::new(300*$scale, 234*$scale, 408*$scale, 500*$scale), 32*$scale)
+  $page.Dispose()
+
+  # Bookmark ribbon — golden
+  $bookmark = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#D9AD76'))
   $graphics.FillPolygon($bookmark, [System.Drawing.PointF[]]@(
-    [System.Drawing.PointF]::new(631*$scale, 227*$scale),
-    [System.Drawing.PointF]::new(697*$scale, 227*$scale),
-    [System.Drawing.PointF]::new(697*$scale, 414*$scale),
-    [System.Drawing.PointF]::new(664*$scale, 382*$scale),
-    [System.Drawing.PointF]::new(631*$scale, 414*$scale)
+    [System.Drawing.PointF]::new(640*$scale, 234*$scale),
+    [System.Drawing.PointF]::new(708*$scale, 234*$scale),
+    [System.Drawing.PointF]::new(708*$scale, 440*$scale),
+    [System.Drawing.PointF]::new(674*$scale, 406*$scale),
+    [System.Drawing.PointF]::new(640*$scale, 440*$scale)
   ))
-  $graphics.DrawLine($linePen, 358*$scale, 397*$scale, 652*$scale, 397*$scale)
-  $graphics.DrawLine($linePen, 358*$scale, 484*$scale, 625*$scale, 484*$scale)
-  $graphics.DrawLine($linePen, 358*$scale, 571*$scale, 574*$scale, 571*$scale)
+  $bookmark.Dispose()
+
+  # Text lines
+  $linePen = [System.Drawing.Pen]::new([System.Drawing.ColorTranslator]::FromHtml('#9B8FB0'), 14 * $scale)
+  $linePen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+  $linePen.EndCap   = [System.Drawing.Drawing2D.LineCap]::Round
+  $graphics.DrawLine($linePen, 374*$scale, 408*$scale, 668*$scale, 408*$scale)
+  $graphics.DrawLine($linePen, 374*$scale, 500*$scale, 640*$scale, 500*$scale)
+  $graphics.DrawLine($linePen, 374*$scale, 592*$scale, 600*$scale, 592*$scale)
+  $linePen.Dispose()
 
   $graphics.Dispose()
-  $pen.Dispose(); $cover.Dispose(); $page.Dispose(); $bookmark.Dispose(); $linePen.Dispose()
+  $pen.Dispose()
   return $bitmap
 }
 

@@ -1,8 +1,10 @@
-import 'dart:math' as math;
+﻿import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:notel/infrastructure/note_comment.dart';
 import 'package:notel/infrastructure/note_comment_repository.dart';
+
+enum _CommentAction { edit, delete }
 
 class CommentThreadsSheet extends StatefulWidget {
   const CommentThreadsSheet({
@@ -24,6 +26,7 @@ class CommentThreadsSheet extends StatefulWidget {
 
 class _CommentThreadsSheetState extends State<CommentThreadsSheet> {
   final _commentController = TextEditingController();
+  final _scrollController = ScrollController();
   List<NoteComment> _comments = [];
   bool _isLoading = true;
   String? _error;
@@ -37,6 +40,7 @@ class _CommentThreadsSheetState extends State<CommentThreadsSheet> {
   @override
   void dispose() {
     _commentController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -81,6 +85,63 @@ class _CommentThreadsSheetState extends State<CommentThreadsSheet> {
     }
   }
 
+  Future<void> _deleteComment(NoteComment comment) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete comment?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await NoteCommentRepository.delete(comment.id);
+      await _loadComments();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = 'Could not delete comment: $error');
+    }
+  }
+
+  Future<void> _editComment(NoteComment comment) async {
+    final controller = TextEditingController(text: comment.body);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Edit comment'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            minLines: 1,
+            maxLines: 5,
+            decoration: const InputDecoration(hintText: 'Comment text'),
+            onChanged: (_) => setDialogState(() {}),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(
+              onPressed: controller.text.trim().isEmpty ? null : () => Navigator.pop(ctx, controller.text.trim()),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+    if (result == null || !mounted) return;
+    try {
+      await NoteCommentRepository.update(comment.id, result);
+      await _loadComments();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = 'Could not update comment: $error');
+    }
+  }
+
   Future<void> _replyTo(NoteComment parent) async {
     final reply = await showDialog<String>(
       context: context,
@@ -108,6 +169,35 @@ class _CommentThreadsSheetState extends State<CommentThreadsSheet> {
       .where((comment) => comment.parentId == parent.id)
       .toList(growable: false);
 
+  PopupMenuButton<_CommentAction> _commentMenu(NoteComment comment) {
+    return PopupMenuButton<_CommentAction>(
+      padding: EdgeInsets.zero,
+      iconSize: 18,
+      itemBuilder: (_) => const [
+        PopupMenuItem(
+          value: _CommentAction.edit,
+          child: Row(children: [
+            Icon(Icons.edit_outlined, size: 18),
+            SizedBox(width: 8),
+            Text('Edit'),
+          ]),
+        ),
+        PopupMenuItem(
+          value: _CommentAction.delete,
+          child: Row(children: [
+            Icon(Icons.delete_outline, size: 18),
+            SizedBox(width: 8),
+            Text('Delete'),
+          ]),
+        ),
+      ],
+      onSelected: (action) {
+        if (action == _CommentAction.edit) _editComment(comment);
+        if (action == _CommentAction.delete) _deleteComment(comment);
+      },
+    );
+  }
+
   Widget _thread(NoteComment comment) {
     final replies = _repliesFor(comment);
     return Card(
@@ -127,7 +217,13 @@ class _CommentThreadsSheetState extends State<CommentThreadsSheet> {
               ),
             ),
             const SizedBox(height: 8),
-            Text(comment.body),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: Text(comment.body)),
+                _commentMenu(comment),
+              ],
+            ),
             for (final reply in replies)
               Padding(
                 padding: const EdgeInsets.only(left: 14, top: 10),
@@ -137,6 +233,7 @@ class _CommentThreadsSheetState extends State<CommentThreadsSheet> {
                     const Icon(Icons.subdirectory_arrow_right, size: 18),
                     const SizedBox(width: 8),
                     Expanded(child: Text(reply.body)),
+                    _commentMenu(reply),
                   ],
                 ),
               ),
@@ -203,6 +300,7 @@ class _CommentThreadsSheetState extends State<CommentThreadsSheet> {
                       : threads.isEmpty
                           ? const Center(child: Text('No comment threads yet.'))
                           : ListView(
+                              controller: _scrollController,
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 12),
                               children: threads.map(_thread).toList(),
@@ -238,6 +336,20 @@ class _CommentThreadsSheetState extends State<CommentThreadsSheet> {
                               hintText: 'Add a comment',
                             ),
                             onChanged: (_) => setState(() {}),
+                            onTap: () {
+                              Future.delayed(
+                                const Duration(milliseconds: 300),
+                                () {
+                                  if (_scrollController.hasClients) {
+                                    _scrollController.animateTo(
+                                      _scrollController.position.maxScrollExtent,
+                                      duration: const Duration(milliseconds: 200),
+                                      curve: Curves.easeOut,
+                                    );
+                                  }
+                                },
+                              );
+                            },
                           ),
                         ),
                         IconButton(
@@ -308,3 +420,4 @@ class _ReplyDialogState extends State<_ReplyDialog> {
     );
   }
 }
+

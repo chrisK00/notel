@@ -31,6 +31,24 @@ class NoteCommentRepository {
     });
   }
 
+  static Future<void> delete(int commentId) async {
+    // Delete the comment and any replies to it.
+    await Db.instance.delete(
+      Db.commentTable,
+      where: 'id = ? OR parentId = ?',
+      whereArgs: [commentId, commentId],
+    );
+  }
+
+  static Future<void> update(int commentId, String newBody) async {
+    await Db.instance.update(
+      Db.commentTable,
+      {'body': newBody},
+      where: 'id = ?',
+      whereArgs: [commentId],
+    );
+  }
+
   static Future<void> deleteForNote(int noteId) async {
     final tables = await Db.instance.rawQuery(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
