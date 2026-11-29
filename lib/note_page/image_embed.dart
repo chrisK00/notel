@@ -207,15 +207,12 @@ class _ResizableImageState extends State<_ResizableImage> {
     }
     if (!kIsWeb) {
       final cleanPath = path.replaceFirst('file://', '');
-      final file = File(cleanPath);
-      if (file.existsSync()) {
-        return Image.file(
-          file,
-          width: _width,
-          fit: BoxFit.contain,
-          errorBuilder: (_, __, ___) => _buildBroken(),
-        );
-      }
+      return Image.file(
+        File(cleanPath),
+        width: _width,
+        fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => _buildBroken(),
+      );
     }
     return _buildBroken();
   }
@@ -236,9 +233,10 @@ class _ResizableImageState extends State<_ResizableImage> {
   }
 
   void _onDragUpdate(DragUpdateDetails details) {
+    final maxWidth = MediaQuery.of(context).size.width;
     setState(() {
       _width = (_width + details.delta.dx)
-          .clamp(ImageEmbedBuilder._minWidth, 1200.0);
+          .clamp(ImageEmbedBuilder._minWidth, maxWidth);
     });
   }
 
@@ -360,19 +358,14 @@ Widget buildNoteImageThumbnail(String imagePath,
     );
   } else if (!kIsWeb) {
     final cleanPath = imagePath.replaceFirst('file://', '');
-    final file = File(cleanPath);
-    if (file.existsSync()) {
-      img = Image.file(
-        file,
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) =>
-            const Icon(Icons.image_outlined, size: 24),
-      );
-    } else {
-      img = const Icon(Icons.image_not_supported_outlined, size: 24);
-    }
+    img = Image.file(
+      File(cleanPath),
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      errorBuilder: (_, __, ___) =>
+          const Icon(Icons.image_outlined, size: 24),
+    );
   } else {
     img = const Icon(Icons.image_outlined, size: 24);
   }

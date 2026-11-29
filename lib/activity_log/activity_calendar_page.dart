@@ -295,84 +295,92 @@ class _ActivityCalendarPageState extends State<ActivityCalendarPage> {
             _buildCalendarGrid(),
             const SizedBox(height: 12),
             Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(
                   flex: 3,
-                  child: TextField(
-                    controller: _activitySearchController,
-                    decoration: InputDecoration(
-                      labelText: 'Sök aktivitet',
-                      prefixIcon: const Icon(Icons.search),
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                      suffixIcon: _activitySearchController.text.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: 'Rensa sökning',
-                              onPressed: () {
-                                _activitySearchController.clear();
-                                setState(() {});
-                              },
-                              icon: const Icon(Icons.clear),
-                            ),
+                  child: SizedBox(
+                    height: 56,
+                    child: TextField(
+                      controller: _activitySearchController,
+                      decoration: InputDecoration(
+                        labelText: 'Sök aktivitet',
+                        prefixIcon: const Icon(Icons.search),
+                        border: const OutlineInputBorder(),
+                        isDense: false,
+                        contentPadding:
+                            const EdgeInsets.symmetric(vertical: 14),
+                        suffixIcon: _activitySearchController.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'Rensa sökning',
+                                onPressed: () {
+                                  _activitySearchController.clear();
+                                  setState(() {});
+                                },
+                                icon: const Icon(Icons.clear),
+                              ),
+                      ),
+                      onChanged: (_) => setState(() => _selectedActivity = null),
                     ),
-                    onChanged: (_) => setState(() => _selectedActivity = null),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   flex: 2,
-                  child: Container(
-                    height: 48,
-                    padding: const EdgeInsets.only(left: 12, right: 4),
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                          color: Theme.of(context).colorScheme.outline),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              value: _selectedActivity,
-                              isExpanded: true,
-                              hint: const Text(
-                                'Ordlista',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                  child: SizedBox(
+                    height: 56,
+                    child: Container(
+                      padding: const EdgeInsets.only(left: 12, right: 4),
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                            color: Theme.of(context).colorScheme.outline),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonHideUnderline(
+                              child: DropdownButton<String>(
+                                value: _selectedActivity,
+                                isExpanded: true,
+                                hint: const Text(
+                                  'Ordlista',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                items: activities
+                                    .map((activity) => DropdownMenuItem(
+                                          value: activity,
+                                          child: Text(
+                                            activity,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ))
+                                    .toList(),
+                                onChanged: activities.isEmpty
+                                    ? null
+                                    : (activity) => setState(() {
+                                          _activitySearchController.clear();
+                                          _selectedActivity = activity;
+                                        }),
                               ),
-                              items: activities
-                                  .map((activity) => DropdownMenuItem(
-                                        value: activity,
-                                        child: Text(
-                                          activity,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ))
-                                  .toList(),
-                              onChanged: activities.isEmpty
-                                  ? null
-                                  : (activity) => setState(() {
-                                        _activitySearchController.clear();
-                                        _selectedActivity = activity;
-                                      }),
                             ),
                           ),
-                        ),
-                        if (_selectedActivity != null)
-                          IconButton(
-                            tooltip: 'Visa alla aktiviteter',
-                            visualDensity: VisualDensity.compact,
-                            constraints: const BoxConstraints.tightFor(
-                                width: 32, height: 40),
-                            padding: EdgeInsets.zero,
-                            onPressed: () =>
-                                setState(() => _selectedActivity = null),
-                            icon: const Icon(Icons.clear, size: 18),
-                          ),
-                      ],
+                          if (_selectedActivity != null)
+                            IconButton(
+                              tooltip: 'Visa alla aktiviteter',
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints.tightFor(
+                                  width: 32, height: 40),
+                              padding: EdgeInsets.zero,
+                              onPressed: () =>
+                                  setState(() => _selectedActivity = null),
+                              icon: const Icon(Icons.clear, size: 18),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

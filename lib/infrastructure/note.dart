@@ -9,7 +9,8 @@ class Note {
       DateOnly? date,
       this.lastModified,
       this.categoryId,
-      this.hidden = false})
+      this.hidden = false,
+      this.firstImagePath})
       : date = date ?? DateOnly.today();
   int id;
   String displayText;
@@ -18,6 +19,9 @@ class Note {
   String? title;
   int? categoryId;
   bool hidden;
+  /// Path/URL of the first image embed in this note's delta, or null.
+  /// Populated by repository queries that extract it from the stored JSON.
+  String? firstImagePath;
 
   Map<String, Object?> toMap() {
     final map = <String, Object?>{
@@ -41,7 +45,9 @@ class Note {
         date: DateOnly.parse(map['date']),
         lastModified: map['lastModified'] == null ? null : DateTime.parse(map['lastModified']),
         title: map["title"],
-        categoryId: map['categoryId'], hidden: map['hidden'] == 1 || map['hidden'] == true);
+        categoryId: map['categoryId'],
+        hidden: map['hidden'] == 1 || map['hidden'] == true,
+        firstImagePath: map['firstImagePath'] as String?);
   }
 
   @override

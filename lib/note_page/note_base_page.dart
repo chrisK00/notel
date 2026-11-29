@@ -537,9 +537,14 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
                           controller: textEditingController,
                           onChanged: (_) =>
                               setState(() => hasUnsavedChanges = true),
-                          maxLines: null,
+                          maxLines: 1,
                           minLines: 1,
                           textAlign: TextAlign.center,
+                          textInputAction: TextInputAction.next,
+                          onSubmitted: (_) {
+                            _focusNode.canRequestFocus = true;
+                            _focusNode.requestFocus();
+                          },
                           decoration: const InputDecoration(
                             isDense: true,
                             contentPadding: EdgeInsets.fromLTRB(0, 0, 0, 8),
@@ -619,30 +624,6 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
             .where((c) => c.id == note.categoryId)
             .firstOrNull;
     return category?.showNoteDate ?? true;
-  }
-
-  /// A compact button shown in the action bar when date is hidden.
-  /// Tapping it inserts an image at the beginning of the note (cover image).
-  /// If the note already starts with an image it shows a thumbnail instead.
-  Widget _coverImageButton() {
-    final firstPath = firstImagePath(
-        jsonEncode(controller.document.toDelta().toJson()));
-    if (firstPath != null) {
-      return GestureDetector(
-        onTap: () => pickAndInsertImage(context, controller),
-        child: buildNoteImageThumbnail(firstPath, size: 36),
-      );
-    }
-    return IconButton(
-      tooltip: 'Add cover image',
-      icon: const Icon(Icons.add_photo_alternate_outlined, size: 20),
-      style: IconButton.styleFrom(
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        visualDensity: VisualDensity.compact,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      ),
-      onPressed: () => pickAndInsertImage(context, controller),
-    );
   }
 
   Widget actions(BuildContext context, NotesProvider notesProvider) {    final showDateAboveTitle = _showDateAboveTitle(notesProvider);
@@ -743,16 +724,15 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
                         const PopupMenuItem<int>(
                           value: 1,
                           child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceAround,
-                            children: [Icon(Icons.share), Text("share")],
+                            children: [Icon(Icons.share), SizedBox(width: 12), Text("share")],
                           ),
                         ),
                         const PopupMenuItem<int>(
                           value: 2,
                           child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceAround,
                             children: [
                               Icon(Icons.folder_outlined),
+                              SizedBox(width: 12),
                               Text("category")
                             ],
                           ),
@@ -761,11 +741,11 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
                           PopupMenuItem<int>(
                             value: 4,
                             child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceAround,
                               children: [
                                 Icon(note.hidden
                                     ? Icons.visibility
                                     : Icons.visibility_off),
+                                const SizedBox(width: 12),
                                 Text(note.hidden
                                     ? 'unhide from home'
                                     : 'hide from home'),
@@ -775,18 +755,17 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
                         const PopupMenuItem<int>(
                           value: 3,
                           child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceAround,
-                            children: [Icon(Icons.delete), Text("delete")],
+                            children: [Icon(Icons.delete), SizedBox(width: 12), Text("delete")],
                           ),
                         ),
                         PopupMenuItem<int>(
                           value: 6,
                           child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceAround,
                             children: [
                               Icon(_keepScreenOn
                                   ? Icons.screen_lock_portrait
                                   : Icons.stay_current_portrait),
+                              const SizedBox(width: 12),
                               Text(_keepScreenOn
                                   ? 'allow sleep'
                                   : 'keep screen on'),
@@ -819,7 +798,7 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
                             .format(note.date.toDateTime()),
                       ))
                 else
-                  _coverImageButton(),
+                  const SizedBox(width: 48),
                 saveButton(notesProvider),
               ],
             ),

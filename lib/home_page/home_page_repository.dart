@@ -29,6 +29,17 @@ class HomePageRepository {
         END
       ''';
 
+  /// Extracts the path/URL of the first {"image": "..."} delta op.
+  /// Returns NULL when there is no image or the text is not valid JSON.
+  static const _firstImageSql = r'''
+        (
+          SELECT json_extract(je.value, '$.insert.image')
+          FROM json_each(CASE WHEN json_valid(Note.text) = 1 THEN Note.text ELSE '[]' END) AS je
+          WHERE json_extract(je.value, '$.insert.image') IS NOT NULL
+          LIMIT 1
+        )
+      ''';
+
   static const int pageSize = 30;
 
   static Future<Iterable<Note>> loadNotes({int offset = 0, int? categoryId, NoteSort sort = NoteSort.created}) async {
@@ -42,7 +53,8 @@ class HomePageRepository {
           date,
           lastModified,
           title,
-          categoryId
+          categoryId,
+          $_firstImageSql firstImagePath
         FROM NOTE
         $where
         ORDER BY $order
@@ -60,7 +72,8 @@ class HomePageRepository {
           date,
           lastModified,
           title,
-          categoryId
+          categoryId,
+          $_firstImageSql firstImagePath
         FROM NOTE
         WHERE id = ?
         ''', [noteId]);
@@ -175,7 +188,8 @@ class HomePageRepository {
         date,
         lastModified,
         title,
-        categoryId
+        categoryId,
+        $_firstImageSql firstImagePath
       FROM Note
       $where
       ORDER BY $order

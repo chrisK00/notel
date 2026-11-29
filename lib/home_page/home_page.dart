@@ -1084,7 +1084,7 @@ class _HomePageState extends State<HomePage> {
 
     // When dates are hidden, show the first image from the note in that slot.
     final imagePath =
-        categoryWithoutNoteDate ? firstImagePath(n.displayText) : null;
+        categoryWithoutNoteDate ? n.firstImagePath : null;
 
     final row = ConstrainedBox(
       constraints: BoxConstraints(minHeight: categoryWithoutNoteDate ? 77 : 72),

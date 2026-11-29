@@ -86,7 +86,10 @@ class ExerciseEmbedBuilder extends EmbedBuilder {
     TextStyle textStyle,
   ) {
     final exercise = ExerciseDetails.fromJsonString(node.value.data);
-    return Card(
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {}, // absorb taps so QuillEditor doesn't grab focus
+      child: Card(
       margin: const EdgeInsets.symmetric(vertical: 4),
       child: ExpansionTile(
         title: Row(
@@ -138,6 +141,7 @@ class ExerciseEmbedBuilder extends EmbedBuilder {
           ),
         ],
       ),
+    ),
     );
   }
 }

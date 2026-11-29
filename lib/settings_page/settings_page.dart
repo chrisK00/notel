@@ -574,7 +574,19 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _editEditorShortcuts() async {
     final shortcuts = [..._editorShortcuts];
-    final result = await showDialog<List<EditorShortcut>>(
+
+    Future<void> persistShortcuts(List<EditorShortcut> updated) async {
+      await _settingsRepository.insertOrUpdate(
+        StringSettings.editorShortcutsKey,
+        () => StringSettings(
+          StringSettings.editorShortcutsKey,
+          EditorShortcut.encodeList(updated),
+        ).toMap(),
+      );
+      if (mounted) setState(() => _editorShortcuts = [...updated]);
+    }
+
+    await showDialog<void>(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
@@ -598,9 +610,10 @@ class _SettingsPageState extends State<SettingsPage> {
                         trailing: IconButton(
                           tooltip: 'Delete shortcut',
                           icon: const Icon(Icons.delete_outline),
-                          onPressed: () => setDialogState(
-                            () => shortcuts.removeAt(index),
-                          ),
+                          onPressed: () async {
+                            setDialogState(() => shortcuts.removeAt(index));
+                            await persistShortcuts(shortcuts);
+                          },
                         ),
                         onTap: () async {
                           final edited = await _editSingleEditorShortcut(
@@ -608,6 +621,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           );
                           if (edited != null) {
                             setDialogState(() => shortcuts[index] = edited);
+                            await persistShortcuts(shortcuts);
                           }
                         },
                       );
@@ -620,6 +634,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 final shortcut = await _editSingleEditorShortcut();
                 if (shortcut != null) {
                   setDialogState(() => shortcuts.add(shortcut));
+                  await persistShortcuts(shortcuts);
                 }
               },
               icon: const Icon(Icons.add),
@@ -627,26 +642,12 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             TextButton(
               onPressed: () => Navigator.pop(dialogCtx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogCtx, shortcuts),
-              child: const Text('Save'),
+              child: const Text('Close'),
             ),
           ],
         ),
       ),
     );
-
-    if (result == null) return;
-    await _settingsRepository.insertOrUpdate(
-      StringSettings.editorShortcutsKey,
-      () => StringSettings(
-        StringSettings.editorShortcutsKey,
-        EditorShortcut.encodeList(result),
-      ).toMap(),
-    );
-    if (mounted) setState(() => _editorShortcuts = result);
   }
 
   Future<EditorShortcut?> _editSingleEditorShortcut({

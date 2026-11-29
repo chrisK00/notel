@@ -12,6 +12,16 @@
 - **Continuous Integration:**
   - Automated tests run on every push and pull request via [`.github/workflows/test.yml`](.github/workflows/test.yml).
 
+### Debug run on Android device
+1. Connect your phone to the PC using the USB-C cable on the back of the PC.
+2. Enable Developer Options on the phone: Settings → About phone → tap Build number 7 times.
+3. Enable USB debugging: Settings → Developer options → USB debugging → allow on the phone prompt.
+4. Run:
+   ```bash
+   flutter run
+   ```
+5. Flutter will list connected devices — type the number for your phone and press Enter to start the debug build.
+
 ### Releasing & APK Builds
 - **Automated GitHub Releases:**
   - Pushing a tag matching `v*` (e.g. `git tag v1.1.0 && git push origin v1.1.0`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml).
