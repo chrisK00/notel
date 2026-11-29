@@ -86,66 +86,149 @@ class ExerciseEmbedBuilder extends EmbedBuilder {
     TextStyle textStyle,
   ) {
     final exercise = ExerciseDetails.fromJsonString(node.value.data);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {}, // absorb taps so QuillEditor doesn't grab focus
-      child: Card(
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      child: ExpansionTile(
-        title: Row(
-          children: [
-            Expanded(
-              child: Text(
-                exercise.name,
-                style: textStyle.copyWith(fontWeight: FontWeight.w600),
-              ),
-            ),
-            if (!readOnly)
-              IconButton(
-                tooltip: 'Edit exercise',
-                onPressed: () async {
-                  final updated = await showExerciseDialog(
-                    context,
-                    initial: exercise,
-                  );
-                  if (updated == null) return;
-                  final replacement = Delta()
-                    ..insert({type: jsonEncode(updated.toJson())});
-                  controller.replaceText(
-                    node.documentOffset,
-                    1,
-                    replacement,
-                    TextSelection.collapsed(offset: node.documentOffset + 1),
-                  );
-                },
-                icon: const Icon(Icons.edit_outlined),
-              ),
-          ],
-        ),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (exercise.sets.isNotEmpty || exercise.reps.isNotEmpty)
-                  Text([
-                    if (exercise.sets.isNotEmpty) '${exercise.sets} sets',
-                    if (exercise.reps.isNotEmpty) '${exercise.reps} reps',
-                  ].join(' × ')),
-                if (exercise.weight.isNotEmpty)
-                  Text('Weight: ${exercise.weight}'),
-                if (exercise.notes.isNotEmpty) Text(exercise.notes),
-              ],
-            ),
-          ),
-        ],
-      ),
-    ),
+    return _ExerciseCard(
+      exercise: exercise,
+      textStyle: textStyle,
+      readOnly: readOnly,
+      onEdit: readOnly
+          ? null
+          : () async {
+              final updated = await showExerciseDialog(
+                context,
+                initial: exercise,
+              );
+              if (updated == null) return;
+              final replacement = Delta()
+                ..insert({type: jsonEncode(updated.toJson())});
+              controller.replaceText(
+                node.documentOffset,
+                1,
+                replacement,
+                TextSelection.collapsed(offset: node.documentOffset + 1),
+              );
+            },
     );
   }
 }
 
+class _ExerciseCard extends StatefulWidget {
+  const _ExerciseCard({
+    required this.exercise,
+    required this.textStyle,
+    required this.readOnly,
+    required this.onEdit,
+  });
+
+  final ExerciseDetails exercise;
+  final TextStyle textStyle;
+  final bool readOnly;
+  final VoidCallback? onEdit;
+
+  @override
+  State<_ExerciseCard> createState() => _ExerciseCardState();
+}
+
+class _ExerciseCardState extends State<_ExerciseCard> {
+  bool _expanded = false;
+
+  void _toggleExpanded() {
+    // An embed lives within Quill's editable surface. Its parent editor also
+    // handles the tap, so clear that focus after this frame to prevent the
+    // soft keyboard from appearing when the card is only being expanded.
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _expanded = !_expanded);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      FocusManager.instance.primaryFocus?.unfocus();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ex = widget.exercise;
+    final hasDetails = ex.sets.isNotEmpty ||
+        ex.reps.isNotEmpty ||
+        ex.weight.isNotEmpty ||
+        ex.notes.isNotEmpty;
+
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header row — tap expands without opening keyboard
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: hasDetails
+                ? _toggleExpanded
+                : null,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      ex.name,
+                      style: widget.textStyle
+                          .copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  if (!widget.readOnly)
+                    Tooltip(
+                      message: 'Edit exercise',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: widget.onEdit,
+                        child: Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: Icon(
+                            Icons.edit_outlined,
+                            size: 24,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurface
+                                .withValues(alpha: 0.6),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (hasDetails)
+                    Icon(
+                      _expanded
+                          ? Icons.expand_less
+                          : Icons.expand_more,
+                      size: 18,
+                      color: Theme.of(context)
+                          .colorScheme
+                          .onSurface
+                          .withValues(alpha: 0.5),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          // Expandable detail section
+          if (_expanded && hasDetails)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (ex.sets.isNotEmpty || ex.reps.isNotEmpty)
+                    Text([
+                      if (ex.sets.isNotEmpty) '${ex.sets} sets',
+                      if (ex.reps.isNotEmpty) '${ex.reps} reps',
+                    ].join(' × ')),
+                  if (ex.weight.isNotEmpty) Text('Weight: ${ex.weight}'),
+                  if (ex.notes.isNotEmpty) Text(ex.notes),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
 class _ExerciseDialog extends StatefulWidget {
   const _ExerciseDialog({this.initial});
 

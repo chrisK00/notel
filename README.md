@@ -35,7 +35,7 @@ The app appears on your phone as **"Notel Dev"** (package `com.example.notel.dev
 - Run
 ```bash
 # flutter build apk --split-per-abi
-flutter build apk --release --target-platform=android-arm64
+flutter build apk --release --flavor prod --target-platform=android-arm64
 start .\build\app\outputs\flutter-apk\
 ```
 - Connect Android device to PC

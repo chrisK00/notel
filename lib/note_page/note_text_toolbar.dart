@@ -10,17 +10,19 @@ import 'image_embed.dart';
 import 'comment_threads_sheet.dart';
 import 'notel_clipboard.dart';
 import 'section_divider.dart';
-import 'timer_sheet.dart';
 
 class NoteTextToolbar extends StatelessWidget {
   const NoteTextToolbar({
     super.key,
     required QuillController controller,
     required this.noteId,
+    this.onCommentsClosed,
   }) : _controller = controller;
 
   final QuillController _controller;
   final int noteId;
+  /// Called after the comments sheet closes so the editor can refresh highlights.
+  final VoidCallback? onCommentsClosed;
 
   Future<void> _showComments(BuildContext context) {
     final selection = _controller.selection;
@@ -45,7 +47,7 @@ class NoteTextToolbar extends StatelessWidget {
           endOffset: endOffset,
         ),
       ),
-    );
+    ).then((_) => onCommentsClosed?.call());
   }
 
   void _showCalculator(BuildContext context) {
@@ -54,15 +56,6 @@ class NoteTextToolbar extends StatelessWidget {
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => CalculatorSheet(controller: _controller),
-    );
-  }
-
-  void _showTimer(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => const TimerSheet(),
     );
   }
 
@@ -126,76 +119,113 @@ class NoteTextToolbar extends StatelessWidget {
     );
   }
 
-  void _showMoreToolbar(BuildContext context) {
+  /// Ellipsis (⋯) overflow sheet — image, exercise, calculator + extra formatting.
+  void _showMoreSheet(BuildContext context) {
     showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
       barrierColor: Colors.transparent,
-      builder: (context) => Material(
+      builder: (sheetContext) => Material(
         color: Theme.of(context).colorScheme.surface,
         child: SafeArea(
-          child: QuillToolbar.simple(
-            configurations: QuillSimpleToolbarConfigurations(
-              controller: _controller,
-              multiRowsDisplay: true,
-              showFontSize: false,
-              showSubscript: true,
-              showSuperscript: true,
-              showClearFormat: true,
-              showAlignmentButtons: true,
-              showIndent: false,
-              showFontFamily: false,
-              showBoldButton: false,
-              showItalicButton: true,
-              showUnderLineButton: true,
-              showStrikeThrough: true,
-              showColorButton: false,
-              showBackgroundColorButton: false,
-              showHeaderStyle: false,
-              showListNumbers: true,
-              showListBullets: false,
-              showListCheck: false,
-              showCodeBlock: true,
-              showQuote: true,
-              showLink: false,
-              showUndo: false,
-              showRedo: false,
-              showSearchButton: false,
-              showInlineCode: true,
-              showLineHeightButton: false,
-              showDirection: true,
-              showClipboardCut: false,
-              showClipboardCopy: false,
-              showClipboardPaste: false,
-              customButtons: [
-                QuillToolbarCustomButtonOptions(
-                  icon: const Icon(Icons.copy_all, size: 18),
-                  tooltip: 'Copy current line',
-                  onPressed: () => NotelClipboard.copyLine(_controller),
-                ),
-                QuillToolbarCustomButtonOptions(
-                  icon: const Icon(Icons.cut, size: 18),
-                  tooltip: 'Cut formatted text',
-                  onPressed: () => NotelClipboard.cutSelection(_controller),
-                ),
-                QuillToolbarCustomButtonOptions(
-                  tooltip: 'Font color',
-                  childBuilder: (options, extraOptions) =>
-                      QuillToolbarColorButton(
-                    controller: extraOptions.controller,
-                    isBackground: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Quick-insert row: image / exercise / calculator
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _EllipsisButton(
+                    icon: Icons.image_outlined,
+                    label: 'Image',
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      pickAndInsertImage(context, _controller);
+                    },
                   ),
-                ),
-                QuillToolbarCustomButtonOptions(
-                  tooltip: 'Background color',
-                  childBuilder: (options, extraOptions) =>
-                      QuillToolbarColorButton(
-                    controller: extraOptions.controller,
-                    isBackground: true,
+                  _EllipsisButton(
+                    icon: Icons.fitness_center,
+                    label: 'Exercise',
+                    onTap: () async {
+                      Navigator.pop(sheetContext);
+                      await _insertExercise(context);
+                    },
                   ),
+                  _EllipsisButton(
+                    icon: Icons.calculate_outlined,
+                    label: 'Calculator',
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      _showCalculator(context);
+                    },
+                  ),
+                ],
+              ),
+              const Divider(height: 1),
+              QuillToolbar.simple(
+                configurations: QuillSimpleToolbarConfigurations(
+                  controller: _controller,
+                  multiRowsDisplay: true,
+                  showFontSize: false,
+                  showSubscript: true,
+                  showSuperscript: true,
+                  showClearFormat: true,
+                  showAlignmentButtons: true,
+                  showIndent: false,
+                  showFontFamily: false,
+                  showBoldButton: false,
+                  showItalicButton: true,
+                  showUnderLineButton: true,
+                  showStrikeThrough: true,
+                  showColorButton: false,
+                  showBackgroundColorButton: false,
+                  showHeaderStyle: false,
+                  showListNumbers: true,
+                  showListBullets: false,
+                  showListCheck: false,
+                  showCodeBlock: true,
+                  showQuote: true,
+                  showLink: false,
+                  showUndo: false,
+                  showRedo: false,
+                  showSearchButton: false,
+                  showInlineCode: true,
+                  showLineHeightButton: false,
+                  showDirection: true,
+                  showClipboardCut: false,
+                  showClipboardCopy: false,
+                  showClipboardPaste: false,
+                  customButtons: [
+                    QuillToolbarCustomButtonOptions(
+                      icon: const Icon(Icons.copy_all, size: 18),
+                      tooltip: 'Copy current line',
+                      onPressed: () => NotelClipboard.copyLine(_controller),
+                    ),
+                    QuillToolbarCustomButtonOptions(
+                      icon: const Icon(Icons.cut, size: 18),
+                      tooltip: 'Cut formatted text',
+                      onPressed: () => NotelClipboard.cutSelection(_controller),
+                    ),
+                    QuillToolbarCustomButtonOptions(
+                      tooltip: 'Font color',
+                      childBuilder: (options, extraOptions) =>
+                          QuillToolbarColorButton(
+                        controller: extraOptions.controller,
+                        isBackground: false,
+                      ),
+                    ),
+                    QuillToolbarCustomButtonOptions(
+                      tooltip: 'Background color',
+                      childBuilder: (options, extraOptions) =>
+                          QuillToolbarColorButton(
+                        controller: extraOptions.controller,
+                        isBackground: true,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -345,24 +375,9 @@ class NoteTextToolbar extends StatelessWidget {
                 onPressed: _insertSectionDivider,
               ),
               QuillToolbarCustomButtonOptions(
-                icon: const Icon(Icons.fitness_center, size: 18),
-                tooltip: 'Insert exercise',
-                onPressed: () => _insertExercise(context),
-              ),
-              QuillToolbarCustomButtonOptions(
                 icon: const Icon(Icons.mode_comment_outlined, size: 18),
                 tooltip: 'Comments',
                 onPressed: () => _showComments(context),
-              ),
-              QuillToolbarCustomButtonOptions(
-                icon: const Icon(Icons.calculate_outlined, size: 18),
-                tooltip: 'Calculator',
-                onPressed: () => _showCalculator(context),
-              ),
-              QuillToolbarCustomButtonOptions(
-                icon: const Icon(Icons.timer_outlined, size: 18),
-                tooltip: 'Timer',
-                onPressed: () => _showTimer(context),
               ),
               QuillToolbarCustomButtonOptions(
                 icon: const Icon(Icons.copy, size: 18),
@@ -380,19 +395,46 @@ class NoteTextToolbar extends StatelessWidget {
                 onPressed: () => _showLinkDialog(context),
               ),
               QuillToolbarCustomButtonOptions(
-                icon: const Icon(Icons.image_outlined, size: 18),
-                tooltip: 'Insert image',
-                onPressed: () => pickAndInsertImage(context, _controller),
-              ),
-              QuillToolbarCustomButtonOptions(
                 icon: const Icon(Icons.more_horiz, size: 18),
-                tooltip: 'More formatting options',
-                onPressed: () => _showMoreToolbar(context),
+                tooltip: 'More options',
+                onPressed: () => _showMoreSheet(context),
               ),
             ],
             multiRowsDisplay: false,
             controller: _controller,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A compact icon+label button used in the ellipsis overflow sheet.
+class _EllipsisButton extends StatelessWidget {
+  const _EllipsisButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 22),
+            const SizedBox(height: 4),
+            Text(label, style: Theme.of(context).textTheme.labelSmall),
+          ],
         ),
       ),
     );

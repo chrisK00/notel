@@ -8,8 +8,6 @@ import 'package:provider/provider.dart';
 
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'infrastructure/db.dart';
-import 'infrastructure/note.dart';
-import 'note_page/edit_page.dart';
 import 'home_page/home_page.dart';
 import 'activity_log/activity_calendar_page.dart';
 import 'notes_provider.dart';
@@ -110,43 +108,6 @@ class _AppState extends State<App> {
       },
     );
     _loadAppTheme();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _restoreActiveNote();
-    });
-  }
-
-  Future<void> _restoreActiveNote() async {
-    try {
-      final repo = SettingsRepository(Db.instance);
-      final restoreSetting = await repo.getOrNull(
-        BoolSettings.restoreActiveNoteKey,
-        BoolSettings.fromMap,
-      );
-      if (restoreSetting != null && !restoreSetting.value) return;
-
-      final activeNoteSetting = await repo.getOrNull(
-        StringSettings.activeNoteIdKey,
-        StringSettings.fromMap,
-      );
-      final noteIdStr = activeNoteSetting?.value;
-      if (noteIdStr == null || noteIdStr.isEmpty) return;
-      final noteId = int.tryParse(noteIdStr);
-      if (noteId == null || noteId <= 0) return;
-
-      final rows = await Db.instance.query(
-        'Note',
-        where: 'id = ?',
-        whereArgs: [noteId],
-      );
-      if (rows.isEmpty || !mounted) return;
-
-      final note = Note.fromMap(rows.first);
-      navigatorKey.currentState?.push(
-        MaterialPageRoute(
-          builder: (_) => EditPage(noteId: note.id, initialNote: note),
-        ),
-      );
-    } catch (_) {}
   }
 
   Future<void> _loadAppTheme() async {

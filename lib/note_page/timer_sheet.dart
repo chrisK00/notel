@@ -17,11 +17,10 @@ class _TimerSheetState extends State<TimerSheet> {
   _TimerMode _mode = _TimerMode.countdown;
 
   // ── countdown state ──────────────────────────────────────────────────────
-  int _setMinutes = 5;
+  int _setMinutes = 1;
   int _setSeconds = 0;
 
-  /// Remaining seconds for countdown / elapsed seconds for stopwatch.
-  int _remainingSeconds = 5 * 60;
+  int _remainingSeconds = 1 * 60;
   bool _running = false;
   bool _finished = false;
   Timer? _ticker;
@@ -136,7 +135,28 @@ class _TimerSheetState extends State<TimerSheet> {
             ),
             const SizedBox(height: 20),
 
-            // ── clock face ──
+            // ── preset chips (countdown only, while stopped) ──
+            if (isCountdown && !_running)
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final preset in const [(1, '1 min'), (2, '2 min'), (5, '5 min')])
+                    ActionChip(
+                      label: Text(preset.$2),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () {
+                        setState(() {
+                          _setMinutes = preset.$1;
+                          _setSeconds = 0;
+                          _remainingSeconds = preset.$1 * 60;
+                          _finished = false;
+                        });
+                      },
+                    ),
+                ],
+              ),
+
+            const SizedBox(height: 20),
             SizedBox(
               width: 180,
               height: 180,

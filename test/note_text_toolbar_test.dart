@@ -176,6 +176,8 @@ void main() {
       ]),
       selection: const TextSelection.collapsed(offset: 0),
     );
+    final focusNode = FocusNode();
+    addTearDown(focusNode.dispose);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -183,6 +185,7 @@ void main() {
           body: QuillEditor.basic(
             configurations: QuillEditorConfigurations(
               controller: controller,
+              focusNode: focusNode,
               embedBuilders: const [ExerciseEmbedBuilder()],
               padding: EdgeInsets.zero,
             ),
@@ -195,6 +198,7 @@ void main() {
     expect(find.text('Squat'), findsOneWidget);
     await tester.tap(find.text('Squat'));
     await tester.pumpAndSettle();
+    expect(focusNode.hasFocus, isFalse);
     expect(find.text('3 sets × 8 reps'), findsOneWidget);
     expect(find.text('Weight: 40 kg'), findsOneWidget);
 

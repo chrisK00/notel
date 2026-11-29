@@ -50,8 +50,6 @@ class _SettingsPageState extends State<SettingsPage> {
       BoolSettings(BoolSettings.shortMonthOnHomeKey, false);
   var _autoEditExistingNotesSettings =
       BoolSettings(BoolSettings.autoEditExistingNotesKey, false);
-  var _restoreActiveNoteSettings =
-      BoolSettings(BoolSettings.restoreActiveNoteKey, true);
   double _previewFontSize = 14;
   double _previewTitleFontSize = 17;
   double _lastEditedOpacity = .85;
@@ -87,10 +85,6 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     final autoEdit = await _settingsRepository.getOrNull(
       BoolSettings.autoEditExistingNotesKey,
-      BoolSettings.fromMap,
-    );
-    final restoreNote = await _settingsRepository.getOrNull(
-      BoolSettings.restoreActiveNoteKey,
       BoolSettings.fromMap,
     );
     final shortMonth = await _settingsRepository.getOrNull(
@@ -132,7 +126,6 @@ class _SettingsPageState extends State<SettingsPage> {
       if (showModified != null) _showLastModifiedSettings = showModified;
       if (shortMonth != null) _shortMonthOnHomeSettings = shortMonth;
       if (autoEdit != null) _autoEditExistingNotesSettings = autoEdit;
-      if (restoreNote != null) _restoreActiveNoteSettings = restoreNote;
       _previewFontSize = double.tryParse(previewSize?.value ?? '') ?? 14;
       _previewTitleFontSize = double.tryParse(titleSize?.value ?? '') ?? 17;
       _lastEditedOpacity =
@@ -310,14 +303,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   subtitle: const Text('Start editing as soon as a note opens'),
                   value: _autoEditExistingNotesSettings.value,
                   onChanged: toggleAutoEditExistingNotes,
-                ),
-                const Divider(height: 1),
-                SwitchListTile(
-                  secondary: const Icon(Icons.restore_page_outlined),
-                  title: const Text('Resume Last Note'),
-                  subtitle: const Text('Auto-save and resume note if app closed or switched'),
-                  value: _restoreActiveNoteSettings.value,
-                  onChanged: toggleRestoreActiveNote,
                 ),
                 const Divider(height: 1),
                 ListTile(
@@ -873,13 +858,6 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Future<void> toggleRestoreActiveNote(bool value) async {
-    setState(() => _restoreActiveNoteSettings.value = value);
-    await _settingsRepository.insertOrUpdate(
-      _restoreActiveNoteSettings.id,
-      _restoreActiveNoteSettings.toMap,
-    );
-  }
 
   Future<void> _setPreviewFontSize(double value) async {
     setState(() => _previewFontSize = value);

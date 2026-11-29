@@ -13,14 +13,11 @@ import 'package:path_provider/path_provider.dart';
 // Storage helper
 // ---------------------------------------------------------------------------
 
-/// Copies an image file into the app's documents/note_images directory and
-/// returns the persistent absolute path.  Returns null if the copy fails.
 Future<String?> copyImageToAppStorage(String sourcePath) async {
   try {
     final docsDir = await getApplicationDocumentsDirectory();
     final imagesDir = Directory(p.join(docsDir.path, 'note_images'));
     await imagesDir.create(recursive: true);
-
     final ext = p.extension(sourcePath);
     final fileName = '${DateTime.now().millisecondsSinceEpoch}$ext';
     final dest = p.join(imagesDir.path, fileName);
@@ -35,8 +32,6 @@ Future<String?> copyImageToAppStorage(String sourcePath) async {
 // Insertion helper
 // ---------------------------------------------------------------------------
 
-/// Opens the image picker, copies the selected image to app storage, and
-/// inserts it into [controller] at the current selection position.
 Future<void> pickAndInsertImage(
     BuildContext context, QuillController controller) async {
   final result = await FilePicker.platform.pickFiles(
@@ -45,8 +40,7 @@ Future<void> pickAndInsertImage(
   );
   if (result == null || result.files.isEmpty) return;
 
-  final file = result.files.first;
-  final sourcePath = file.path;
+  final sourcePath = result.files.first.path;
   if (sourcePath == null) return;
 
   final destPath = await copyImageToAppStorage(sourcePath);
@@ -71,13 +65,9 @@ void _insertImageEmbed(QuillController controller, String imagePath) {
   final end = selection.end;
 
   final insertion = Delta();
-  if (start > 0 && plainText[start - 1] != '\n') {
-    insertion.insert('\n');
-  }
+  if (start > 0 && plainText[start - 1] != '\n') insertion.insert('\n');
   insertion.insert({'image': imagePath});
-  if (end < plainText.length && plainText[end] != '\n') {
-    insertion.insert('\n');
-  }
+  if (end < plainText.length && plainText[end] != '\n') insertion.insert('\n');
 
   controller.replaceText(
     start,
@@ -94,13 +84,17 @@ void _insertImageEmbed(QuillController controller, String imagePath) {
 class ImageEmbedBuilder extends EmbedBuilder {
   const ImageEmbedBuilder();
 
-  /// Sentinel value meaning "fill available width".
+  /// Sentinel: fill available width, uncapped height.
   static const double fullWidth = -1.0;
-  /// Default width for newly inserted images — small so it doesn't dominate.
-  static const double defaultWidth = 80.0;
 
-  /// Parse a numeric width from a quill style string like "width:300.0".
-  /// Returns [defaultWidth] if no width is stored.
+  /// Default pixel width for a newly inserted image.
+  static const double defaultWidth = 200.0;
+
+  /// Max height as a fraction of the stored width for non-full images.
+  /// At 200 px wide this gives a 200 px tall cap — 200×200.
+  static const double _heightRatio = 1.0;
+
+  /// Parse width from a Quill style string like "width:300.0".
   static double _parseWidth(String? style) {
     if (style == null || style.isEmpty) return defaultWidth;
     for (final part in style.split(';')) {
@@ -113,7 +107,7 @@ class ImageEmbedBuilder extends EmbedBuilder {
   }
 
   @override
-  String get key => BlockEmbed.imageType; // 'image'
+  String get key => BlockEmbed.imageType;
 
   @override
   String toPlainText(Embed node) => '[image]';
@@ -135,23 +129,19 @@ class ImageEmbedBuilder extends EmbedBuilder {
       imagePath: imagePath,
       initialWidth: width,
       readOnly: readOnly,
-      onWidthChanged: (newWidth) {
-        controller.formatText(
-          node.documentOffset,
-          1,
-          StyleAttribute('width:$newWidth'),
-        );
-      },
+      onWidthChanged: (w) => controller.formatText(
+        node.documentOffset,
+        1,
+        StyleAttribute('width:$w'),
+      ),
       onDelete: readOnly
           ? null
-          : () {
-              controller.replaceText(
+          : () => controller.replaceText(
                 node.documentOffset,
                 1,
                 '',
                 TextSelection.collapsed(offset: node.documentOffset),
-              );
-            },
+              ),
     );
   }
 }
@@ -170,7 +160,6 @@ class _ResizableImage extends StatefulWidget {
   });
 
   final String imagePath;
-  /// Pixel width, or [ImageEmbedBuilder.fullWidth] to fill available space.
   final double initialWidth;
   final bool readOnly;
   final ValueChanged<double> onWidthChanged;
@@ -191,66 +180,92 @@ class _ResizableImageState extends State<_ResizableImage> {
   }
 
   @override
-  void didUpdateWidget(_ResizableImage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialWidth != widget.initialWidth) {
-      _width = widget.initialWidth;
-    }
+  void didUpdateWidget(_ResizableImage old) {
+    super.didUpdateWidget(old);
+    if (old.initialWidth != widget.initialWidth) _width = widget.initialWidth;
   }
 
   bool get _isFull => _width == ImageEmbedBuilder.fullWidth;
 
+  /// Height cap for a fixed-width image.
+  double get _maxHeight => _width * ImageEmbedBuilder._heightRatio;
+
   Widget _buildImage() {
     final path = widget.imagePath;
-    final double? explicitWidth = _isFull ? null : _width;
+
+    if (_isFull) {
+      // Full-width banner: uncapped height, image proportions respected.
+      Widget img;
+      if (path.startsWith('http://') || path.startsWith('https://')) {
+        img = Image.network(path, width: double.infinity, fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => _buildBroken());
+      } else if (!kIsWeb) {
+        img = Image.file(File(path.replaceFirst('file://', '')),
+            width: double.infinity, fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => _buildBroken());
+      } else {
+        img = _buildBroken();
+      }
+      return SizedBox(width: double.infinity, child: img);
+    }
+
+    // Fixed size: constrain to width × maxHeight, contain without cropping.
     Widget img;
     if (path.startsWith('http://') || path.startsWith('https://')) {
-      img = Image.network(
-        path,
-        width: explicitWidth,
-        fit: BoxFit.contain,
-        errorBuilder: (_, __, ___) => _buildBroken(),
-      );
+      img = Image.network(path,
+          fit: BoxFit.contain,
+          errorBuilder: (_, __, ___) => _buildBroken());
     } else if (!kIsWeb) {
-      final cleanPath = path.replaceFirst('file://', '');
-      img = Image.file(
-        File(cleanPath),
-        width: explicitWidth,
-        fit: BoxFit.contain,
-        errorBuilder: (_, __, ___) => _buildBroken(),
-      );
+      img = Image.file(File(path.replaceFirst('file://', '')),
+          fit: BoxFit.contain,
+          errorBuilder: (_, __, ___) => _buildBroken());
     } else {
       img = _buildBroken();
     }
-    if (_isFull) {
-      return SizedBox(width: double.infinity, child: img);
-    }
-    return img;
-  }
 
-  Widget _buildBroken() {
-    final w = _isFull ? double.infinity : _width;
-    return Container(
-      width: w,
-      height: 100,
-      decoration: BoxDecoration(
-        color: Colors.grey.shade200,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: const Center(
-        child: Icon(Icons.broken_image_outlined, size: 48, color: Colors.grey),
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(4),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: _width,
+          maxHeight: _maxHeight,
+        ),
+        child: img,
       ),
     );
   }
 
-  /// Shows a size picker bottom sheet and applies the selection.
+  Widget _buildBroken() {
+    if (_isFull) {
+      return Container(
+        width: double.infinity,
+        height: 80,
+        color: Colors.grey.shade200,
+        child: const Center(
+          child: Icon(Icons.broken_image_outlined, size: 32, color: Colors.grey),
+        ),
+      );
+    }
+    return Container(
+      width: _width,
+      height: _maxHeight,
+      decoration: BoxDecoration(
+        color: Colors.grey.shade200,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: const Center(
+        child: Icon(Icons.broken_image_outlined, size: 32, color: Colors.grey),
+      ),
+    );
+  }
+
   Future<void> _showSizePicker(BuildContext context) async {
-    final maxWidth = MediaQuery.of(context).size.width;
+    final screenWidth = MediaQuery.of(context).size.width;
     final options = <(String, double)>[
-      ('Small (80px)', ImageEmbedBuilder.defaultWidth),
-      ('¼ width', (maxWidth * 0.25).roundToDouble()),
-      ('½ width', (maxWidth * 0.5).roundToDouble()),
-      ('¾ width', (maxWidth * 0.75).roundToDouble()),
+      ('Small  (200 × 200)', ImageEmbedBuilder.defaultWidth),
+      ('Medium  (¼ width)', (screenWidth * 0.25).roundToDouble()),
+      ('Large  (½ width)', (screenWidth * 0.5).roundToDouble()),
+      ('Extra large  (¾ width)', (screenWidth * 0.75).roundToDouble()),
       ('Full width', ImageEmbedBuilder.fullWidth),
     ];
     final chosen = await showModalBottomSheet<double>(
@@ -261,15 +276,13 @@ class _ResizableImageState extends State<_ResizableImage> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-              child: Text('Image size',
-                  style: Theme.of(ctx).textTheme.titleMedium),
+              child: Text('Image size', style: Theme.of(ctx).textTheme.titleMedium),
             ),
             for (final opt in options)
               ListTile(
                 title: Text(opt.$1),
                 trailing: (_width == opt.$2 ||
-                        (_isFull &&
-                            opt.$2 == ImageEmbedBuilder.fullWidth))
+                        (_isFull && opt.$2 == ImageEmbedBuilder.fullWidth))
                     ? const Icon(Icons.check)
                     : null,
                 onTap: () => Navigator.pop(ctx, opt.$2),
@@ -287,8 +300,6 @@ class _ResizableImageState extends State<_ResizableImage> {
 
   @override
   Widget build(BuildContext context) {
-    // Long-press toggles the action overlay; tap is consumed so Quill editor
-    // does not steal focus and pop the keyboard.
     final imageWidget = GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: widget.readOnly ? null : () => setState(() => _selected = !_selected),
@@ -297,10 +308,7 @@ class _ResizableImageState extends State<_ResizableImage> {
     );
 
     if (widget.readOnly) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: imageWidget,
-      );
+      return Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: imageWidget);
     }
 
     return Padding(
@@ -311,7 +319,6 @@ class _ResizableImageState extends State<_ResizableImage> {
         children: [
           imageWidget,
           if (_selected) ...[
-            // Size picker button (top-right)
             Positioned(
               top: 4,
               right: 4,
@@ -334,7 +341,6 @@ class _ResizableImageState extends State<_ResizableImage> {
                 ),
               ),
             ),
-            // Delete button
             if (widget.onDelete != null)
               Positioned(
                 top: 4,
@@ -362,8 +368,6 @@ class _ResizableImageState extends State<_ResizableImage> {
 // Home-page thumbnail helper
 // ---------------------------------------------------------------------------
 
-/// Returns the path/URL of the first image embedded in a quill JSON string,
-/// or null if there is none.
 String? firstImagePath(String quillJson) {
   if (quillJson.isEmpty) return null;
   try {
@@ -381,31 +385,20 @@ String? firstImagePath(String quillJson) {
   return null;
 }
 
-/// Builds a compact image thumbnail widget suitable for the home-page list.
 Widget buildNoteImageThumbnail(String imagePath,
     {double size = 56, BorderRadius? borderRadius}) {
   borderRadius ??= BorderRadius.circular(6);
   Widget img;
 
   if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
-    img = Image.network(
-      imagePath,
-      width: size,
-      height: size,
-      fit: BoxFit.cover,
-      errorBuilder: (_, __, ___) =>
-          const Icon(Icons.broken_image_outlined, size: 24),
-    );
+    img = Image.network(imagePath, width: size, height: size, fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) =>
+            const Icon(Icons.broken_image_outlined, size: 24));
   } else if (!kIsWeb) {
-    final cleanPath = imagePath.replaceFirst('file://', '');
-    img = Image.file(
-      File(cleanPath),
-      width: size,
-      height: size,
-      fit: BoxFit.cover,
-      errorBuilder: (_, __, ___) =>
-          const Icon(Icons.image_outlined, size: 24),
-    );
+    img = Image.file(File(imagePath.replaceFirst('file://', '')),
+        width: size, height: size, fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) =>
+            const Icon(Icons.image_outlined, size: 24));
   } else {
     img = const Icon(Icons.image_outlined, size: 24);
   }

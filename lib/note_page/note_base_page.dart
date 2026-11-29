@@ -6,21 +6,21 @@ import 'package:intl/intl.dart';
 import 'package:notel/console.dart';
 import 'package:notel/dialogs/yes_or_no_dialog.dart';
 import 'package:notel/infrastructure/auto_backup_service.dart';
-import 'package:notel/infrastructure/category.dart';
-import 'package:notel/infrastructure/category_icons.dart';
 import 'package:notel/infrastructure/date_only.dart';
 import 'package:notel/infrastructure/db.dart';
 import 'package:notel/infrastructure/editor_shortcut.dart';
 import 'package:notel/infrastructure/note.dart';
+import 'package:notel/infrastructure/note_comment_repository.dart';
 import 'package:notel/infrastructure/settings_repository.dart';
 import 'package:notel/main.dart';
-import 'package:notel/home_page/category_icon_picker.dart';
 import 'package:notel/note_page/note_page_repository.dart';
 import 'package:notel/note_page/section_divider.dart';
 import 'package:notel/note_page/exercise_embed.dart';
 import 'package:notel/note_page/note_attachments_sheet.dart';
 import 'package:notel/note_page/image_embed.dart';
 import 'package:notel/note_page/note_text_toolbar.dart';
+import 'package:notel/note_page/note_category_picker.dart';
+import 'package:notel/note_page/timer_sheet.dart';
 import 'package:notel/notes_provider.dart';
 import 'package:notel/search/search_query.dart';
 import 'package:share_plus/share_plus.dart';
@@ -71,6 +71,9 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
   String searchTermsSummary = '';
   bool _keepScreenOn = false;
 
+  /// Ranges currently highlighted as having comment threads.
+  List<({int offset, int length})> _commentHighlights = [];
+
   void attachDocListener() {
     _docChangeSub?.cancel();
     _docChangeSub = controller.document.changes.listen(onTextChanged);
@@ -116,40 +119,13 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
       }
       attachDocListener();
       setState(() => hasUnsavedChanges = false);
-      await _recordActiveNote();
+      await refreshCommentHighlights();
     }
   }
 
   void _saveOnAppBackground() {
-    if (hasUnsavedChanges && mounted) {
-      try {
-        final notesProvider = Provider.of<NotesProvider>(context, listen: false);
-        _onSave(notesProvider);
-      } catch (_) {}
-    }
-  }
-
-  Future<void> _recordActiveNote() async {
-    if (note.id > 0) {
-      try {
-        await SettingsRepository(Db.instance).insertOrUpdate(
-          StringSettings.activeNoteIdKey,
-          () => StringSettings(
-            StringSettings.activeNoteIdKey,
-            note.id.toString(),
-          ).toMap(),
-        );
-      } catch (_) {}
-    }
-  }
-
-  Future<void> _clearActiveNote() async {
-    try {
-      await SettingsRepository(Db.instance).insertOrUpdate(
-        StringSettings.activeNoteIdKey,
-        () => StringSettings(StringSettings.activeNoteIdKey, '').toMap(),
-      );
-    } catch (_) {}
+    // Auto-save disabled: user saves explicitly with the save button.
+    // Changes are kept in memory for the session but not auto-persisted.
   }
 
   Future<void> _loadSettings() async {
@@ -326,9 +302,69 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
     }
   }
 
+  // ── Comment highlights ──────────────────────────────────────────────────
+
+  /// Muted amber background + white text for comment highlights —
+  /// matches the search highlight style but warm-toned instead of purple.
+  static const _commentBg = BackgroundAttribute('#7A5C00');
+  static const _commentColor = ColorAttribute('#FFFFFF');
+
+  /// Loads top-level comments for this note and applies a background tint to
+  /// each commented range. Clears any previous comment highlights first.
+  Future<void> refreshCommentHighlights() async {
+    if (note.id <= 0) return;
+    _clearCommentHighlights();
+    try {
+      final comments = await NoteCommentRepository.forNote(note.id);
+      if (!mounted) return;
+      // Only top-level threads (parentId == null) carry offsets.
+      final threads =
+          comments.where((c) => c.parentId == null && c.endOffset > c.startOffset).toList();
+      if (threads.isEmpty) return;
+
+      final wasUnsaved = hasUnsavedChanges;
+      final docLen = controller.document.length;
+      final ranges = <({int offset, int length})>[];
+
+      detachDocListener();
+      for (final t in threads) {
+        final start = t.startOffset.clamp(0, docLen - 1);
+        final len = (t.endOffset - t.startOffset).clamp(0, docLen - start);
+        if (len <= 0) continue;
+        controller.formatText(start, len, _commentBg);
+        controller.formatText(start, len, _commentColor);
+        ranges.add((offset: start, length: len));
+      }
+      attachDocListener();
+
+      if (mounted) {
+        setState(() {
+          _commentHighlights = ranges;
+          hasUnsavedChanges = wasUnsaved;
+        });
+      }
+    } catch (_) {}
+  }
+
+  void _clearCommentHighlights() {
+    if (_commentHighlights.isEmpty) return;
+    final wasUnsaved = hasUnsavedChanges;
+    detachDocListener();
+    final clearBg = Attribute.clone(Attribute.background, null);
+    final clearColor = Attribute.clone(Attribute.color, null);
+    for (final r in _commentHighlights) {
+      controller.formatText(r.offset, r.length, clearBg);
+      controller.formatText(r.offset, r.length, clearColor);
+    }
+    attachDocListener();
+    _commentHighlights = [];
+    hasUnsavedChanges = wasUnsaved;
+  }
+
   Future _onSave(NotesProvider notesProvider) async {
     setState(() => hasUnsavedChanges = false);
     clearSearchHighlights();
+    _clearCommentHighlights();
     final json = jsonEncode(controller.document.toDelta().toJson());
     try {
       final changesMade =
@@ -348,6 +384,7 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
       }
       await notesProvider.update(note.id);
       AutoBackupService.checkAndRun();
+      await refreshCommentHighlights();
     } catch (e) {
       setState(() => hasUnsavedChanges = true);
       AppErrors.showError('Failed to save note. Please try again.');
@@ -471,7 +508,6 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
 
   Future<void> _handleBackNavigation(NotesProvider notesProvider) async {
     await _showSaveDialog(notesProvider);
-    await _clearActiveNote();
     if (!mounted) return;
     await navigateToPreviousPage(context, notesProvider);
     if (mounted) {
@@ -504,6 +540,15 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => NoteAttachmentsSheet(document: controller.document),
+    );
+  }
+
+  void _showTimer(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => const TimerSheet(),
     );
   }
 
@@ -597,7 +642,11 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
             ),
             SafeArea(
               top: false,
-              child: NoteTextToolbar(controller: controller, noteId: note.id),
+              child: NoteTextToolbar(
+                controller: controller,
+                noteId: note.id,
+                onCommentsClosed: refreshCommentHighlights,
+              ),
             ),
           ],
         )),
@@ -638,8 +687,13 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
             // ⋮ stays tight at the top.
             Row(mainAxisAlignment: MainAxisAlignment.end, children: [
               IconButton(
+                tooltip: 'Timer',
+                icon: const Icon(Icons.timer_outlined),
+                onPressed: () => _showTimer(context),
+              ),
+              IconButton(
                 tooltip: 'Attachments',
-                icon: const Icon(Icons.attach_file),
+                icon: const Icon(Icons.attachment),
                 onPressed: _showAttachments,
               ),
               PopupMenuButton<int>(
@@ -826,177 +880,13 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
   }
 
   Future<void> _selectCategory(NotesProvider notesProvider) async {
-    await notesProvider.loadCategories();
     if (!mounted) return;
-
-    await showDialog(
+    await showNoteCategoryPicker(
       context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: const Text('Category'),
-              content: SizedBox(
-                width: double.maxFinite,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.close),
-                      title: const Text('None'),
-                      trailing: note.categoryId == null
-                          ? const Icon(Icons.check, color: Colors.green)
-                          : null,
-                      onTap: () async {
-                        await NotePageRepository.updateNoteCategory(
-                            note.id, null);
-                        setState(() => note.categoryId = null);
-                        await notesProvider.update(note.id);
-                        if (dialogContext.mounted) Navigator.pop(dialogContext);
-                      },
-                    ),
-                    const Divider(),
-                    if (notesProvider.categories.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(8.0),
-                        child: Text('No categories created yet',
-                            style: TextStyle(color: Colors.grey)),
-                      )
-                    else
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 250),
-                        child: ListView.builder(
-                          shrinkWrap: true,
-                          itemCount: notesProvider.categories.length,
-                          itemBuilder: (context, index) {
-                            final category = notesProvider.categories[index];
-                            final isSelected = note.categoryId == category.id;
-                            return ListTile(
-                              minTileHeight: 60,
-                              leading: Icon(
-                                CategoryIcons.forKey(category.iconKey),
-                                color:
-                                    CategoryIcons.colorFor(category.iconColor),
-                                size: 24,
-                              ),
-                              title: Text(category.name),
-                              trailing: isSelected
-                                  ? const Icon(Icons.check, color: Colors.green)
-                                  : null,
-                              onTap: () async {
-                                await NotePageRepository.updateNoteCategory(
-                                    note.id, category.id);
-                                setState(() => note.categoryId = category.id);
-                                await notesProvider.update(note.id);
-                                if (dialogContext.mounted)
-                                  Navigator.pop(dialogContext);
-                              },
-                            );
-                          },
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton.icon(
-                  icon: const Icon(Icons.add),
-                  label: const Text('New Category'),
-                  onPressed: () async {
-                    final textController = TextEditingController();
-                    final formKey = GlobalKey<FormState>();
-                    var selectedIconKey = 'folder_outlined';
-                    int? selectedIconColor;
-                    final newCategory = await showDialog<Category?>(
-                      context: context,
-                      builder: (newCatCtx) => StatefulBuilder(
-                        builder: (context, setDialogState) => AlertDialog(
-                          scrollable: true,
-                          title: const Text('New Category'),
-                          content: Form(
-                            key: formKey,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                TextFormField(
-                                  controller: textController,
-                                  autofocus: true,
-                                  decoration: const InputDecoration(
-                                    hintText: 'Category name',
-                                    border: OutlineInputBorder(),
-                                  ),
-                                  validator: (v) =>
-                                      (v == null || v.trim().isEmpty)
-                                          ? 'Name required'
-                                          : null,
-                                ),
-                                const SizedBox(height: 12),
-                                Row(
-                                  children: [
-                                    const Text('Icon'),
-                                    const SizedBox(width: 8),
-                                    Icon(
-                                      CategoryIcons.forKey(selectedIconKey),
-                                      color: CategoryIcons.colorFor(
-                                          selectedIconColor),
-                                    ),
-                                  ],
-                                ),
-                                CategoryIconPicker(
-                                  selectedKey: selectedIconKey,
-                                  onSelected: (key) => setDialogState(
-                                      () => selectedIconKey = key),
-                                ),
-                                CategoryColorPicker(
-                                  selectedColor: selectedIconColor,
-                                  onSelected: (color) => setDialogState(
-                                      () => selectedIconColor = color),
-                                ),
-                              ],
-                            ),
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(newCatCtx),
-                              child: const Text('Cancel'),
-                            ),
-                            FilledButton(
-                              onPressed: () async {
-                                if (formKey.currentState?.validate() ?? false) {
-                                  final created =
-                                      await notesProvider.createCategory(
-                                    textController.text.trim(),
-                                    iconKey: selectedIconKey,
-                                    iconColor: selectedIconColor,
-                                  );
-                                  if (newCatCtx.mounted)
-                                    Navigator.pop(newCatCtx, created);
-                                }
-                              },
-                              child: const Text('Create'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                    if (newCategory != null) {
-                      await NotePageRepository.updateNoteCategory(
-                          note.id, newCategory.id);
-                      setState(() => note.categoryId = newCategory.id);
-                      await notesProvider.update(note.id);
-                      if (dialogContext.mounted) Navigator.pop(dialogContext);
-                    }
-                  },
-                ),
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text('Close'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      noteId: note.id,
+      currentCategoryId: note.categoryId,
+      notesProvider: notesProvider,
+      onCategoryChanged: (id) => setState(() => note.categoryId = id),
     );
   }
 

@@ -107,34 +107,45 @@ class _CommentThreadsSheetState extends State<CommentThreadsSheet> {
   }
 
   Future<void> _editComment(NoteComment comment) async {
-    final controller = TextEditingController(text: comment.body);
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Edit comment'),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            minLines: 1,
-            maxLines: 5,
-            decoration: const InputDecoration(hintText: 'Comment text'),
-            onChanged: (_) => setDialogState(() {}),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            TextButton(
-              onPressed: controller.text.trim().isEmpty ? null : () => Navigator.pop(ctx, controller.text.trim()),
-              child: const Text('Save'),
+    // Keep the controller alive until after the dialog result is consumed.
+    final editController = TextEditingController(text: comment.body);
+    String? result;
+    try {
+      result = await showDialog<String>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('Edit comment'),
+            content: TextField(
+              controller: editController,
+              autofocus: true,
+              minLines: 1,
+              maxLines: 5,
+              decoration: const InputDecoration(hintText: 'Comment text'),
+              onChanged: (_) => setDialogState(() {}),
             ),
-          ],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: editController.text.trim().isEmpty
+                    ? null
+                    : () => Navigator.pop(ctx, editController.text.trim()),
+                child: const Text('Save'),
+              ),
+            ],
+          ),
         ),
-      ),
-    );
-    controller.dispose();
+      );
+    } finally {
+      editController.dispose();
+    }
     if (result == null || !mounted) return;
     try {
       await NoteCommentRepository.update(comment.id, result);
+      if (!mounted) return;
       await _loadComments();
     } catch (error) {
       if (!mounted) return;
