@@ -25,7 +25,10 @@ class _NewNotePageState extends NoteBasePage<NewNotePage> {
 
   @override
   Future initNote() async {
-    final template = widget.templateNote;
+    final templatePreview = widget.templateNote;
+    final template = templatePreview == null
+        ? null
+        : await NotePageRepository.getNoteById(templatePreview.id);
     final categoryId = widget.categoryId ?? template?.categoryId;
 
     note = await NotePageRepository.createNote(categoryId: categoryId);

@@ -36,6 +36,11 @@ class _TimerSheetState extends State<TimerSheet> {
   // ── timer logic ──────────────────────────────────────────────────────────
 
   void _start() {
+    if (_running) return;
+    if (_mode == _TimerMode.countdown && _remainingSeconds <= 0) {
+      setState(() => _finished = true);
+      return;
+    }
     if (_finished) _reset();
     setState(() => _running = true);
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -47,10 +52,11 @@ class _TimerSheetState extends State<TimerSheet> {
         if (_mode == _TimerMode.countdown) {
           if (_remainingSeconds > 0) {
             _remainingSeconds--;
-          } else {
-            _finished = true;
-            _running = false;
-            _ticker?.cancel();
+            if (_remainingSeconds == 0) {
+              _finished = true;
+              _running = false;
+              _ticker?.cancel();
+            }
           }
         } else {
           _remainingSeconds++;
@@ -69,9 +75,8 @@ class _TimerSheetState extends State<TimerSheet> {
     setState(() {
       _running = false;
       _finished = false;
-      _remainingSeconds = _mode == _TimerMode.countdown
-          ? _setMinutes * 60 + _setSeconds
-          : 0;
+      _remainingSeconds =
+          _mode == _TimerMode.countdown ? _setMinutes * 60 + _setSeconds : 0;
     });
   }
 
@@ -81,9 +86,8 @@ class _TimerSheetState extends State<TimerSheet> {
       _mode = mode;
       _running = false;
       _finished = false;
-      _remainingSeconds = mode == _TimerMode.countdown
-          ? _setMinutes * 60 + _setSeconds
-          : 0;
+      _remainingSeconds =
+          mode == _TimerMode.countdown ? _setMinutes * 60 + _setSeconds : 0;
     });
   }
 
@@ -140,7 +144,11 @@ class _TimerSheetState extends State<TimerSheet> {
               Wrap(
                 spacing: 8,
                 children: [
-                  for (final preset in const [(1, '1 min'), (2, '2 min'), (5, '5 min')])
+                  for (final preset in const [
+                    (1, '1 min'),
+                    (2, '2 min'),
+                    (5, '5 min')
+                  ])
                     ActionChip(
                       label: Text(preset.$2),
                       visualDensity: VisualDensity.compact,
@@ -175,19 +183,27 @@ class _TimerSheetState extends State<TimerSheet> {
                   Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        _formatTime(_remainingSeconds),
-                        style: TextStyle(
-                          fontSize: 44,
-                          fontWeight: FontWeight.w200,
-                          color: _finished ? cs.error : cs.onSurface,
-                          letterSpacing: 2,
+                      GestureDetector(
+                        onTap: () => _running ? _pause() : _start(),
+                        child: Semantics(
+                          button: true,
+                          label: _running ? 'Pause timer' : 'Start timer',
+                          child: Text(
+                            _formatTime(_remainingSeconds),
+                            style: TextStyle(
+                              fontSize: 44,
+                              fontWeight: FontWeight.w200,
+                              color: _finished ? cs.error : cs.onSurface,
+                              letterSpacing: 2,
+                            ),
+                          ),
                         ),
                       ),
                       if (_finished)
                         Text(
                           'Klar!',
-                          style: TextStyle(color: cs.error, fontWeight: FontWeight.w600),
+                          style: TextStyle(
+                              color: cs.error, fontWeight: FontWeight.w600),
                         ),
                     ],
                   ),
@@ -231,7 +247,11 @@ class _TimerSheetState extends State<TimerSheet> {
                 FilledButton.icon(
                   onPressed: _running ? _pause : _start,
                   icon: Icon(_running ? Icons.pause : Icons.play_arrow),
-                  label: Text(_running ? 'Pausa' : (_remainingSeconds == 0 && _mode == _TimerMode.countdown ? 'Starta om' : 'Starta')),
+                  label: Text(_running
+                      ? 'Pausa'
+                      : (_remainingSeconds == 0 && _mode == _TimerMode.countdown
+                          ? 'Starta om'
+                          : 'Starta')),
                 ),
               ],
             ),
@@ -262,17 +282,24 @@ class _SetTimeRow extends StatelessWidget {
         _Stepper(
           label: 'min',
           value: minutes,
-          onDecrement: minutes > 0 ? () => onChanged(minutes - 1, seconds) : null,
-          onIncrement: minutes < 99 ? () => onChanged(minutes + 1, seconds) : null,
+          onDecrement:
+              minutes > 0 ? () => onChanged(minutes - 1, seconds) : null,
+          onIncrement:
+              minutes < 99 ? () => onChanged(minutes + 1, seconds) : null,
         ),
         const SizedBox(width: 8),
-        Text(':', style: TextStyle(fontSize: 24, color: Theme.of(context).colorScheme.onSurface)),
+        Text(':',
+            style: TextStyle(
+                fontSize: 24, color: Theme.of(context).colorScheme.onSurface)),
         const SizedBox(width: 8),
         _Stepper(
           label: 'sek',
           value: seconds,
-          onDecrement: seconds > 0 ? () => onChanged(minutes, seconds - 5 < 0 ? 0 : seconds - 5) : null,
-          onIncrement: seconds < 55 ? () => onChanged(minutes, seconds + 5) : null,
+          onDecrement: seconds > 0
+              ? () => onChanged(minutes, seconds - 5 < 0 ? 0 : seconds - 5)
+              : null,
+          onIncrement:
+              seconds < 55 ? () => onChanged(minutes, seconds + 5) : null,
         ),
       ],
     );
@@ -308,7 +335,8 @@ class _Stepper extends StatelessWidget {
               child: Text(
                 value.toString().padLeft(2, '0'),
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w400),
+                style:
+                    const TextStyle(fontSize: 22, fontWeight: FontWeight.w400),
               ),
             ),
             IconButton(

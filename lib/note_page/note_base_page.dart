@@ -58,12 +58,16 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
   List<EditorShortcut> editorShortcuts = [];
   bool get isNewNote => false;
   bool _autoEditExistingNotes = false;
+  double _editorFontSize = 16;
+  double _editorRowSpacing = 6;
   bool _isDocEmpty = false;
   bool get shouldAutoFocus =>
       isNewNote || _isDocEmpty || _autoEditExistingNotes;
   final TextEditingController textEditingController = TextEditingController();
   StreamSubscription<DocChange>? _docChangeSub;
   bool _isExpandingShortcut = false;
+  int _editRevision = 0;
+  bool _isSavingInBackground = false;
 
   List<({int offset, int length})> searchMatches = [];
   int searchMatchIndex = 0;
@@ -119,13 +123,54 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
       }
       attachDocListener();
       setState(() => hasUnsavedChanges = false);
+      await SettingsRepository(Db.instance).insertOrUpdate(
+        StringSettings.activeNoteIdKey,
+        () => StringSettings(
+          StringSettings.activeNoteIdKey,
+          note.id.toString(),
+        ).toMap(),
+      );
+      await SettingsRepository(Db.instance).insertOrUpdate(
+        StringSettings.recentNoteIdKey,
+        () => StringSettings(
+          StringSettings.recentNoteIdKey,
+          note.id.toString(),
+        ).toMap(),
+      );
       await refreshCommentHighlights();
     }
   }
 
-  void _saveOnAppBackground() {
-    // Auto-save disabled: user saves explicitly with the save button.
-    // Changes are kept in memory for the session but not auto-persisted.
+  Future<void> _saveOnAppBackground() async {
+    if (!mounted ||
+        !hasUnsavedChanges ||
+        note.id <= 0 ||
+        _isSavingInBackground) {
+      return;
+    }
+    _isSavingInBackground = true;
+    try {
+      while (mounted && hasUnsavedChanges) {
+        final revision = _editRevision;
+        clearSearchHighlights();
+        _clearCommentHighlights();
+        final json = jsonEncode(controller.document.toDelta().toJson());
+        final title = textEditingController.text;
+        await NotePageRepository.saveNoteContent(note.id, json, title);
+        note
+          ..displayText = json
+          ..title = title
+          ..lastModified = DateTime.now();
+        hasUnsavedChanges = revision != _editRevision;
+        await Provider.of<NotesProvider>(context, listen: false)
+            .update(note.id);
+        if (!hasUnsavedChanges) unawaited(AutoBackupService.checkAndRun());
+      }
+    } catch (e) {
+      writeLine('Background save failed: $e');
+    } finally {
+      _isSavingInBackground = false;
+    }
   }
 
   Future<void> _loadSettings() async {
@@ -133,11 +178,13 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
       final repository = SettingsRepository(Db.instance);
       final rows = await repository.db.query(
         Db.settingsTable,
-        where: 'id IN (?, ?, ?)',
+        where: 'id IN (?, ?, ?, ?, ?)',
         whereArgs: [
           StringSettings.timeShortcutKey,
           StringSettings.editorShortcutsKey,
           BoolSettings.autoEditExistingNotesKey,
+          StringSettings.editorFontSizeKey,
+          StringSettings.editorRowSpacingKey,
         ],
       );
       if (!mounted) return;
@@ -148,8 +195,13 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
           timeShortcut = value;
         } else if (id == StringSettings.editorShortcutsKey && value != null) {
           editorShortcuts = EditorShortcut.decodeList(value);
-        } else if (id == BoolSettings.autoEditExistingNotesKey && value != null) {
+        } else if (id == BoolSettings.autoEditExistingNotesKey &&
+            value != null) {
           _autoEditExistingNotes = bool.tryParse(value) ?? false;
+        } else if (id == StringSettings.editorFontSizeKey && value != null) {
+          _editorFontSize = (double.tryParse(value) ?? 16).clamp(12, 30);
+        } else if (id == StringSettings.editorRowSpacingKey && value != null) {
+          _editorRowSpacing = (double.tryParse(value) ?? 6).clamp(0, 20);
         }
       }
     } catch (_) {}
@@ -318,8 +370,9 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
       final comments = await NoteCommentRepository.forNote(note.id);
       if (!mounted) return;
       // Only top-level threads (parentId == null) carry offsets.
-      final threads =
-          comments.where((c) => c.parentId == null && c.endOffset > c.startOffset).toList();
+      final threads = comments
+          .where((c) => c.parentId == null && c.endOffset > c.startOffset)
+          .toList();
       if (threads.isEmpty) return;
 
       final wasUnsaved = hasUnsavedChanges;
@@ -367,18 +420,14 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
     _clearCommentHighlights();
     final json = jsonEncode(controller.document.toDelta().toJson());
     try {
-      final changesMade =
-          await NotePageRepository.updateNoteText(note.id, json);
+      await NotePageRepository.saveNoteContent(
+          note.id, json, textEditingController.text);
 
       // Keep JSON on displayText so initNote() can decode it when re-entering the page.
       // The home list preview is built from the DB query, not this field.
       note.displayText = json;
-      writeLine('Updated rows $changesMade');
 
       note.title = textEditingController.text;
-      final changesMadeForTitle =
-          await NotePageRepository.updateNoteTitle(note.id, note.title);
-      writeLine('Updated titles $changesMadeForTitle');
       if (mounted) {
         setState(() => note.lastModified = DateTime.now());
       }
@@ -473,7 +522,10 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
 
   void onTextChanged(DocChange event) {
     writeLine('Text changed: $event');
-    setState(() => hasUnsavedChanges = true);
+    setState(() {
+      _editRevision++;
+      hasUnsavedChanges = true;
+    });
 
     if (!_isExpandingShortcut) {
       _insertTimeShortcut(event);
@@ -510,6 +562,10 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
     await _showSaveDialog(notesProvider);
     if (!mounted) return;
     await navigateToPreviousPage(context, notesProvider);
+    await SettingsRepository(Db.instance).insertOrUpdate(
+      StringSettings.activeNoteIdKey,
+      () => StringSettings(StringSettings.activeNoteIdKey, '').toMap(),
+    );
     if (mounted) {
       Navigator.pop(context);
     }
@@ -580,8 +636,10 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
                         child: TextField(
                           key: const ValueKey('note-title'),
                           controller: textEditingController,
-                          onChanged: (_) =>
-                              setState(() => hasUnsavedChanges = true),
+                          onChanged: (_) => setState(() {
+                            _editRevision++;
+                            hasUnsavedChanges = true;
+                          }),
                           maxLines: 1,
                           minLines: 1,
                           textAlign: TextAlign.center,
@@ -607,6 +665,7 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
                         autoFocus: shouldAutoFocus,
                         controller: controller,
                         padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                        customStyles: _editorStyles(context),
                         expands: false,
                         scrollable: false,
                         embedBuilders: const [
@@ -645,6 +704,7 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
               child: NoteTextToolbar(
                 controller: controller,
                 noteId: note.id,
+                shortcuts: editorShortcuts,
                 onCommentsClosed: refreshCommentHighlights,
               ),
             ),
@@ -652,6 +712,30 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
         )),
       );
     });
+  }
+
+  DefaultStyles _editorStyles(BuildContext context) {
+    final defaults = DefaultStyles.getInstance(context);
+    final paragraph = defaults.paragraph!;
+    final lists = defaults.lists!;
+    final paragraphStyle = paragraph.style.copyWith(fontSize: _editorFontSize);
+    return defaults.merge(
+      DefaultStyles(
+        paragraph: DefaultTextBlockStyle(
+          paragraphStyle,
+          VerticalSpacing(_editorRowSpacing, _editorRowSpacing),
+          paragraph.lineSpacing,
+          paragraph.decoration,
+        ),
+        lists: DefaultListBlockStyle(
+          paragraphStyle,
+          VerticalSpacing(_editorRowSpacing, _editorRowSpacing),
+          lists.lineSpacing,
+          lists.decoration,
+          lists.checkboxUIBuilder,
+        ),
+      ),
+    );
   }
 
   // Spacing before the button row moves the buttons and title below together.
@@ -675,7 +759,8 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
     return category?.showNoteDate ?? true;
   }
 
-  Widget actions(BuildContext context, NotesProvider notesProvider) {    final showDateAboveTitle = _showDateAboveTitle(notesProvider);
+  Widget actions(BuildContext context, NotesProvider notesProvider) {
+    final showDateAboveTitle = _showDateAboveTitle(notesProvider);
     return SafeArea(
       bottom: false,
       top: true,
@@ -778,7 +863,11 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
                         const PopupMenuItem<int>(
                           value: 1,
                           child: Row(
-                            children: [Icon(Icons.share), SizedBox(width: 12), Text("share")],
+                            children: [
+                              Icon(Icons.share),
+                              SizedBox(width: 12),
+                              Text("share")
+                            ],
                           ),
                         ),
                         const PopupMenuItem<int>(
@@ -809,7 +898,11 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
                         const PopupMenuItem<int>(
                           value: 3,
                           child: Row(
-                            children: [Icon(Icons.delete), SizedBox(width: 12), Text("delete")],
+                            children: [
+                              Icon(Icons.delete),
+                              SizedBox(width: 12),
+                              Text("delete")
+                            ],
                           ),
                         ),
                         PopupMenuItem<int>(

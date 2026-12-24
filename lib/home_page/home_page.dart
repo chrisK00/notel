@@ -65,7 +65,8 @@ class _HomePageState extends State<HomePage> {
         categoryId: provider.selectedCategory?.id,
         sort: provider.selectedCategory == null
             ? NoteSort.created
-            : provider.sort);
+            : provider.sort,
+        descending: provider.sortDescending);
     if (!mounted) return;
     provider.init(loadedNotes);
   }
@@ -90,9 +91,10 @@ class _HomePageState extends State<HomePage> {
       if (shortMonth != null) _shortMonthOnHomeSettings = shortMonth;
       _previewFontSize = double.tryParse(previewSize?.value ?? '') ?? 14;
       _previewTitleFontSize = double.tryParse(titleSize?.value ?? '') ?? 17;
-      _lastEditedOpacity = (double.tryParse(lastEditedOpacity?.value ?? '') ?? .85)
-          .clamp(0.0, 1.0)
-          .toDouble();
+      _lastEditedOpacity =
+          (double.tryParse(lastEditedOpacity?.value ?? '') ?? .85)
+              .clamp(0.0, 1.0)
+              .toDouble();
     });
   }
 
@@ -519,17 +521,20 @@ class _HomePageState extends State<HomePage> {
                 _categoryMenuHeader(context, 'Sort options'),
                 _categoryMenuItem(
                   value: 11,
-                  text: 'Created',
+                  text:
+                      'Created ${provider.sort == NoteSort.created ? (provider.sortDescending ? '↓' : '↑') : ''}',
                   checked: provider.sort == NoteSort.created,
                 ),
                 _categoryMenuItem(
                   value: 12,
-                  text: 'Name',
+                  text:
+                      'Name ${provider.sort == NoteSort.name ? (provider.sortDescending ? '↓' : '↑') : ''}',
                   checked: provider.sort == NoteSort.name,
                 ),
                 _categoryMenuItem(
                   value: 13,
-                  text: 'Last modified',
+                  text:
+                      'Last modified ${provider.sort == NoteSort.modified ? (provider.sortDescending ? '↓' : '↑') : ''}',
                   checked: provider.sort == NoteSort.modified,
                 ),
                 const PopupMenuDivider(height: 1),
@@ -792,7 +797,8 @@ class _HomePageState extends State<HomePage> {
         categoryId: provider.selectedCategory?.id,
         sort: provider.selectedCategory == null
             ? NoteSort.created
-            : provider.sort);
+            : provider.sort,
+        descending: provider.sortDescending);
     if (requestId != _searchRequestId) return;
     provider.init(loadedNotes);
     setState(() {
@@ -816,7 +822,8 @@ class _HomePageState extends State<HomePage> {
           categoryId: provider.selectedCategory?.id,
           sort: provider.selectedCategory == null
               ? NoteSort.created
-              : provider.sort);
+              : provider.sort,
+          descending: provider.sortDescending);
       if (requestId != _searchRequestId ||
           _searchTextController.text.trim() != trimmedValue) return;
       if (mounted) setState(() => _activeQuery = query);
@@ -1083,8 +1090,7 @@ class _HomePageState extends State<HomePage> {
     writeLine("Title ${n.title}");
 
     // When dates are hidden, show the first image from the note in that slot.
-    final imagePath =
-        categoryWithoutNoteDate ? n.firstImagePath : null;
+    final imagePath = categoryWithoutNoteDate ? n.firstImagePath : null;
 
     final row = ConstrainedBox(
       constraints: BoxConstraints(minHeight: categoryWithoutNoteDate ? 77 : 72),
@@ -1274,8 +1280,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget addNoteButton(
-      BuildContext context, NotesProvider provider) {
+  Widget addNoteButton(BuildContext context, NotesProvider provider) {
     return GestureDetector(
       onLongPress: () => _showCreateNoteMenu(context, provider),
       child: FloatingActionButton(

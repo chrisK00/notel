@@ -6,6 +6,7 @@ import 'package:notel/infrastructure/category_repository.dart';
 import 'package:notel/infrastructure/db.dart';
 import 'package:notel/infrastructure/settings_repository.dart';
 import 'package:notel/note_page/note_page_repository.dart';
+import 'package:notel/infrastructure/note.dart';
 import 'package:notel/utils/simple_encryptor.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -110,7 +111,7 @@ void main() {
     final decrypted = SimpleEncryptor.decrypt(encryptedContent, 'secret123');
     final Map<String, dynamic> payload = jsonDecode(decrypted);
 
-    expect(payload['version'], 1);
+    expect(payload['version'], 2);
     expect((payload['categories'] as List).length, 1);
     expect((payload['notes'] as List).length, 1);
     expect((payload['comments'] as List).length, 1);
@@ -119,6 +120,32 @@ void main() {
     final shouldRunAgain =
         await AutoBackupService.shouldPerformAutoBackup(settingsRepo);
     expect(shouldRunAgain, isFalse);
+  });
+
+  test('duplicating a list preview preserves the complete note body', () async {
+    const fullBody = '[{"insert":"The first line that appears in preview.\\n"},'
+        '{"insert":"This full paragraph must survive duplication beyond the preview limit.\\n"},'
+        '{"insert":"And the final line is still retained.\\n"}]';
+    final noteId = await db.insert('Note', {
+      'text': fullBody,
+      'date': '2026-12-24',
+      'title': 'Long note',
+      'lastModified': DateTime.now().toIso8601String(),
+      'categoryId': null,
+      'hidden': 0,
+    });
+    final preview = Note(
+      id: noteId,
+      displayText: 'The first line that appears in preview.',
+      title: 'Long note',
+    );
+
+    final copy = await NotePageRepository.duplicateNote(preview);
+
+    expect(copy.displayText, fullBody);
+    final row = await db.query('Note', where: 'id = ?', whereArgs: [copy.id]);
+    expect(row.single['text'], fullBody);
+    expect(copy.title, 'Long note (copy)');
   });
 
   test('AutoBackupService retains max 2 dated backups', () async {

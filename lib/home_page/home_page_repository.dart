@@ -42,10 +42,22 @@ class HomePageRepository {
 
   static const int pageSize = 30;
 
-  static Future<Iterable<Note>> loadNotes({int offset = 0, int? categoryId, NoteSort sort = NoteSort.created}) async {
-    final where = categoryId != null ? 'WHERE categoryId = ?' : 'WHERE hidden = 0';
-    final args = categoryId != null ? [categoryId, pageSize, offset] : [pageSize, offset];
-    final order = switch (sort) { NoteSort.name => 'title COLLATE NOCASE ASC, id DESC', NoteSort.modified => 'lastModified DESC, id DESC', NoteSort.created => 'date DESC, id DESC' };
+  static Future<Iterable<Note>> loadNotes(
+      {int offset = 0,
+      int? categoryId,
+      NoteSort sort = NoteSort.created,
+      bool descending = true}) async {
+    final where =
+        categoryId != null ? 'WHERE categoryId = ?' : 'WHERE hidden = 0';
+    final args = categoryId != null
+        ? [categoryId, pageSize, offset]
+        : [pageSize, offset];
+    final direction = descending ? 'DESC' : 'ASC';
+    final order = switch (sort) {
+      NoteSort.name => 'title COLLATE NOCASE $direction, id $direction',
+      NoteSort.modified => 'lastModified $direction, id $direction',
+      NoteSort.created => 'date $direction, id $direction'
+    };
     final rows = await Db.instance.rawQuery('''
         SELECT
           id,
@@ -88,8 +100,13 @@ class HomePageRepository {
   ///   - startsWithTerm → first delta insert starts with term
   ///   - dateFrom/To   → date column range
   ///   - textOrGroups  → each group is an OR of LIKE checks on title + body deltas
-  static Future<Iterable<Note>> findNotes(SearchQuery query, {int? categoryId, NoteSort sort = NoteSort.created}) async {
-    if (query.isEmpty) return loadNotes(categoryId: categoryId, sort: sort);
+  static Future<Iterable<Note>> findNotes(SearchQuery query,
+      {int? categoryId,
+      NoteSort sort = NoteSort.created,
+      bool descending = true}) async {
+    if (query.isEmpty)
+      return loadNotes(
+          categoryId: categoryId, sort: sort, descending: descending);
 
     final conditions = <String>[];
     final args = <Object>[];
@@ -180,7 +197,12 @@ class HomePageRepository {
 
     final where = conditions.isEmpty ? '' : 'WHERE ${conditions.join(' AND ')}';
 
-    final order = switch (sort) { NoteSort.name => 'title COLLATE NOCASE ASC, Note.id DESC', NoteSort.modified => 'Note.lastModified DESC, Note.id DESC', NoteSort.created => 'Note.date DESC, Note.id DESC' };
+    final direction = descending ? 'DESC' : 'ASC';
+    final order = switch (sort) {
+      NoteSort.name => 'title COLLATE NOCASE $direction, Note.id $direction',
+      NoteSort.modified => 'Note.lastModified $direction, Note.id $direction',
+      NoteSort.created => 'Note.date $direction, Note.id $direction'
+    };
     final sql = '''
       SELECT
         NOTE.id,

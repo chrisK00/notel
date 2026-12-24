@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:notel/home_page/category_icon_picker.dart';
 import 'package:notel/infrastructure/category_icons.dart';
+import 'package:notel/infrastructure/db.dart';
+import 'package:notel/infrastructure/note.dart';
+import 'package:notel/infrastructure/settings_repository.dart';
+import 'package:notel/note_page/edit_page.dart';
+import 'package:notel/note_page/note_page_repository.dart';
 import 'package:notel/notes_provider.dart';
 import 'package:provider/provider.dart';
 
@@ -131,6 +136,36 @@ class CategoryDrawer extends StatelessWidget {
                     await provider.clearSelectedCategory();
                   },
                 ),
+                FutureBuilder<Note?>(
+                  future: _loadRecentNote(),
+                  builder: (context, snapshot) {
+                    final recent = snapshot.data;
+                    if (recent == null) return const SizedBox.shrink();
+                    return ListTile(
+                      minTileHeight: 68,
+                      leading: const Icon(Icons.history, size: 26),
+                      title: const Text('Recently opened'),
+                      subtitle: Text(
+                        recent.title?.trim().isNotEmpty == true
+                            ? recent.title!.trim()
+                            : recent.displayText.trim().split('\n').first,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onTap: () async {
+                        Navigator.pop(context);
+                        await Navigator.of(context).push<void>(
+                          MaterialPageRoute<void>(
+                            builder: (_) => EditPage(
+                              noteId: recent.id,
+                              initialNote: recent,
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
                 Expanded(
                   child: provider.categories.isEmpty
                       ? const Center(
@@ -177,5 +212,19 @@ class CategoryDrawer extends StatelessWidget {
         );
       },
     );
+  }
+
+  Future<Note?> _loadRecentNote() async {
+    final setting = await SettingsRepository(Db.instance).getOrNull(
+      StringSettings.recentNoteIdKey,
+      StringSettings.fromMap,
+    );
+    final id = int.tryParse(setting?.value ?? '');
+    if (id == null) return null;
+    try {
+      return await NotePageRepository.getNoteById(id);
+    } catch (_) {
+      return null;
+    }
   }
 }

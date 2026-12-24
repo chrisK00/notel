@@ -197,11 +197,14 @@ class _ResizableImageState extends State<_ResizableImage> {
       // Full-width banner: uncapped height, image proportions respected.
       Widget img;
       if (path.startsWith('http://') || path.startsWith('https://')) {
-        img = Image.network(path, width: double.infinity, fit: BoxFit.contain,
+        img = Image.network(path,
+            width: double.infinity,
+            fit: BoxFit.contain,
             errorBuilder: (_, __, ___) => _buildBroken());
       } else if (!kIsWeb) {
         img = Image.file(File(path.replaceFirst('file://', '')),
-            width: double.infinity, fit: BoxFit.contain,
+            width: double.infinity,
+            fit: BoxFit.contain,
             errorBuilder: (_, __, ___) => _buildBroken());
       } else {
         img = _buildBroken();
@@ -213,12 +216,10 @@ class _ResizableImageState extends State<_ResizableImage> {
     Widget img;
     if (path.startsWith('http://') || path.startsWith('https://')) {
       img = Image.network(path,
-          fit: BoxFit.contain,
-          errorBuilder: (_, __, ___) => _buildBroken());
+          fit: BoxFit.contain, errorBuilder: (_, __, ___) => _buildBroken());
     } else if (!kIsWeb) {
       img = Image.file(File(path.replaceFirst('file://', '')),
-          fit: BoxFit.contain,
-          errorBuilder: (_, __, ___) => _buildBroken());
+          fit: BoxFit.contain, errorBuilder: (_, __, ___) => _buildBroken());
     } else {
       img = _buildBroken();
     }
@@ -242,7 +243,8 @@ class _ResizableImageState extends State<_ResizableImage> {
         height: 80,
         color: Colors.grey.shade200,
         child: const Center(
-          child: Icon(Icons.broken_image_outlined, size: 32, color: Colors.grey),
+          child:
+              Icon(Icons.broken_image_outlined, size: 32, color: Colors.grey),
         ),
       );
     }
@@ -262,6 +264,7 @@ class _ResizableImageState extends State<_ResizableImage> {
   Future<void> _showSizePicker(BuildContext context) async {
     final screenWidth = MediaQuery.of(context).size.width;
     final options = <(String, double)>[
+      ('Tiny  (80 × 80)', 80),
       ('Small  (200 × 200)', ImageEmbedBuilder.defaultWidth),
       ('Medium  (¼ width)', (screenWidth * 0.25).roundToDouble()),
       ('Large  (½ width)', (screenWidth * 0.5).roundToDouble()),
@@ -276,7 +279,8 @@ class _ResizableImageState extends State<_ResizableImage> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-              child: Text('Image size', style: Theme.of(ctx).textTheme.titleMedium),
+              child: Text('Image size',
+                  style: Theme.of(ctx).textTheme.titleMedium),
             ),
             for (final opt in options)
               ListTile(
@@ -302,13 +306,15 @@ class _ResizableImageState extends State<_ResizableImage> {
   Widget build(BuildContext context) {
     final imageWidget = GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: widget.readOnly ? null : () => setState(() => _selected = !_selected),
+      onTap:
+          widget.readOnly ? null : () => setState(() => _selected = !_selected),
       onLongPress: widget.readOnly ? null : () => _showSizePicker(context),
       child: _buildImage(),
     );
 
     if (widget.readOnly) {
-      return Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: imageWidget);
+      return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6), child: imageWidget);
     }
 
     return Padding(
@@ -325,17 +331,23 @@ class _ResizableImageState extends State<_ResizableImage> {
               child: GestureDetector(
                 onTap: () => _showSizePicker(context),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.85),
+                    color: Theme.of(context)
+                        .colorScheme
+                        .primary
+                        .withValues(alpha: 0.85),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.photo_size_select_large, color: Colors.white, size: 14),
+                      Icon(Icons.photo_size_select_large,
+                          color: Colors.white, size: 14),
                       SizedBox(width: 4),
-                      Text('resize', style: TextStyle(color: Colors.white, fontSize: 11)),
+                      Text('resize',
+                          style: TextStyle(color: Colors.white, fontSize: 11)),
                     ],
                   ),
                 ),
@@ -353,7 +365,8 @@ class _ResizableImageState extends State<_ResizableImage> {
                       color: Colors.red.shade600,
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.close, color: Colors.white, size: 14),
+                    child:
+                        const Icon(Icons.close, color: Colors.white, size: 14),
                   ),
                 ),
               ),
@@ -391,12 +404,17 @@ Widget buildNoteImageThumbnail(String imagePath,
   Widget img;
 
   if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
-    img = Image.network(imagePath, width: size, height: size, fit: BoxFit.cover,
+    img = Image.network(imagePath,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
         errorBuilder: (_, __, ___) =>
             const Icon(Icons.broken_image_outlined, size: 24));
   } else if (!kIsWeb) {
     img = Image.file(File(imagePath.replaceFirst('file://', '')),
-        width: size, height: size, fit: BoxFit.cover,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
         errorBuilder: (_, __, ___) =>
             const Icon(Icons.image_outlined, size: 24));
   } else {

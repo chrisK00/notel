@@ -80,6 +80,21 @@ class NotePageRepository {
         where: 'id = ?', whereArgs: [noteId]);
   }
 
+  /// Persists an editor's body and title together so lifecycle saves cannot
+  /// leave a partially updated note if the app is suspended mid-write.
+  static Future<void> saveNoteContent(
+      int noteId, String jsonText, String? title) async {
+    final now = DateTime.now();
+    await Db.instance.transaction((txn) async {
+      await txn.update(
+        Db.noteTable,
+        {'text': jsonText, 'title': title, 'lastModified': now.toString()},
+        where: 'id = ?',
+        whereArgs: [noteId],
+      );
+    });
+  }
+
   /// [date] comes from Flutter's date picker which returns a [DateTime].
   /// We strip the time component and store as DateOnly.
   static Future<int> updateNoteDate(int noteId, DateTime date) async {
@@ -93,33 +108,36 @@ class NotePageRepository {
   /// Creates a new note that is a copy of [source].
   /// The copy gets today's date and a fresh [lastModified] timestamp.
   static Future<Note> duplicateNote(Note source) async {
+    // Home-list notes contain a short display preview. Always copy the
+    // canonical database row so duplication never truncates the note body.
+    final fullSource = await getNoteById(source.id);
     final now = DateTime.now();
     final today = DateOnly.today();
     var hidden = 0;
-    if (source.categoryId != null) {
+    if (fullSource.categoryId != null) {
       final setting = await SettingsRepository(Db.instance).getOrNull(
-          StringSettings.categoryHiddenDefaultKey(source.categoryId!),
+          StringSettings.categoryHiddenDefaultKey(fullSource.categoryId!),
           StringSettings.fromMap);
       hidden = setting?.value == 'true' ? 1 : 0;
     }
-    final title = source.title?.trim().isNotEmpty == true
-        ? '${source.title!.trim()} (copy)'
-        : source.title;
+    final title = fullSource.title?.trim().isNotEmpty == true
+        ? '${fullSource.title!.trim()} (copy)'
+        : fullSource.title;
     final noteId = await Db.instance.insert(Db.noteTable, {
-      'text': source.displayText,
+      'text': fullSource.displayText,
       'date': today.toString(),
       'lastModified': now.toString(),
       'title': title,
-      'categoryId': source.categoryId,
+      'categoryId': fullSource.categoryId,
       'hidden': hidden,
     });
     return Note(
       id: noteId,
-      displayText: source.displayText,
+      displayText: fullSource.displayText,
       date: today,
       lastModified: now,
       title: title,
-      categoryId: source.categoryId,
+      categoryId: fullSource.categoryId,
       hidden: hidden == 1,
     );
   }

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_quill/quill_delta.dart';
+import 'package:notel/infrastructure/editor_shortcut.dart';
 
 import 'calculator_sheet.dart';
 import 'exercise_embed.dart';
@@ -16,11 +17,14 @@ class NoteTextToolbar extends StatelessWidget {
     super.key,
     required QuillController controller,
     required this.noteId,
+    this.shortcuts = const [],
     this.onCommentsClosed,
   }) : _controller = controller;
 
   final QuillController _controller;
   final int noteId;
+  final List<EditorShortcut> shortcuts;
+
   /// Called after the comments sheet closes so the editor can refresh highlights.
   final VoidCallback? onCommentsClosed;
 
@@ -161,6 +165,17 @@ class NoteTextToolbar extends StatelessWidget {
                   ),
                 ],
               ),
+              ListTile(
+                leading: const Icon(Icons.keyboard_command_key_outlined),
+                title: const Text('Custom shortcuts'),
+                subtitle: Text(shortcuts.isEmpty
+                    ? 'No shortcuts configured'
+                    : '${shortcuts.length} configured'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _showShortcuts(context);
+                },
+              ),
               const Divider(height: 1),
               QuillToolbar.simple(
                 configurations: QuillSimpleToolbarConfigurations(
@@ -228,6 +243,33 @@ class NoteTextToolbar extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  void _showShortcuts(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: shortcuts.isEmpty
+            ? const Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('Add custom shortcuts in Settings.'),
+              )
+            : ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final shortcut in shortcuts)
+                    ListTile(
+                      title: Text(shortcut.trigger),
+                      subtitle: Text(shortcut.replacement),
+                      trailing:
+                          shortcut.bold ? const Icon(Icons.format_bold) : null,
+                    ),
+                ],
+              ),
       ),
     );
   }
@@ -328,6 +370,10 @@ class NoteTextToolbar extends StatelessWidget {
             showRedo: true,
             showSearchButton: true,
             buttonOptions: QuillSimpleToolbarButtonOptions(
+              bold: const QuillToolbarToggleStyleButtonOptions(
+                iconSize: 21,
+                iconButtonFactor: 2,
+              ),
               undoHistory: QuillToolbarHistoryButtonOptions(
                 childBuilder: (options, extra) => IconButton(
                   tooltip: 'Undo',

@@ -15,6 +15,8 @@ import 'settings_page/settings_page.dart';
 import 'infrastructure/settings_repository.dart';
 
 import 'home_page/category_drawer.dart';
+import 'note_page/edit_page.dart';
+import 'note_page/note_page_repository.dart';
 
 /// Global key so DB errors can show snackbars without needing a BuildContext.
 final scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
@@ -30,7 +32,8 @@ class AppErrors {
         action: SnackBarAction(
           label: 'Dismiss',
           textColor: Colors.white,
-          onPressed: () => scaffoldMessengerKey.currentState?.hideCurrentSnackBar(),
+          onPressed: () =>
+              scaffoldMessengerKey.currentState?.hideCurrentSnackBar(),
         ),
       ),
     );
@@ -74,7 +77,8 @@ void main() {
       return true;
     };
 
-    runApp(ChangeNotifierProvider(create: (context) => NotesProvider(), child: const App()));
+    runApp(ChangeNotifierProvider(
+        create: (context) => NotesProvider(), child: const App()));
   }, (error, stack) {
     log(
       'Uncaught zone error',
@@ -108,6 +112,25 @@ class _AppState extends State<App> {
       },
     );
     _loadAppTheme();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _restoreActiveNote());
+  }
+
+  Future<void> _restoreActiveNote() async {
+    final setting = await SettingsRepository(Db.instance).getOrNull(
+      StringSettings.activeNoteIdKey,
+      StringSettings.fromMap,
+    );
+    final noteId = int.tryParse(setting?.value ?? '');
+    if (noteId == null || !mounted) return;
+    try {
+      await NotePageRepository.getNoteById(noteId);
+    } catch (_) {
+      return;
+    }
+    if (!mounted || navigatorKey.currentState == null) return;
+    await navigatorKey.currentState!.push<void>(
+      MaterialPageRoute<void>(builder: (_) => EditPage(noteId: noteId)),
+    );
   }
 
   Future<void> _loadAppTheme() async {
@@ -210,7 +233,8 @@ class _AppState extends State<App> {
             // UniqueKey forces a new HomePage State so search clears, list
             // reloads, and scroll resets (same-type swap would reuse State).
             setState(() {
-              Provider.of<NotesProvider>(context, listen: false).clearSelectedCategory();
+              Provider.of<NotesProvider>(context, listen: false)
+                  .clearSelectedCategory();
               currentPage = HomePage(key: UniqueKey());
               currentPageIndex = 0;
             });
@@ -245,7 +269,8 @@ class _AppState extends State<App> {
       },
       items: const [
         BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
-        BottomNavigationBarItem(icon: Icon(Icons.folder_outlined), label: 'Categories'),
+        BottomNavigationBarItem(
+            icon: Icon(Icons.folder_outlined), label: 'Categories'),
         BottomNavigationBarItem(
             icon: Icon(Icons.calendar_month_outlined), label: 'Kalender'),
         BottomNavigationBarItem(icon: Icon(Icons.settings), label: 'Settings'),

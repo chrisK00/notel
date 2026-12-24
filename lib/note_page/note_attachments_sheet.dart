@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:share_plus/share_plus.dart';
 
 enum NoteAttachmentType { link, image }
 
@@ -101,7 +102,8 @@ class NoteAttachmentsSheet extends StatelessWidget {
                       child: Icon(Icons.broken_image, size: 48),
                     ),
                   )
-                else if (!kIsWeb && File(val.replaceFirst('file://', '')).existsSync())
+                else if (!kIsWeb &&
+                    File(val.replaceFirst('file://', '')).existsSync())
                   Image.file(
                     File(val.replaceFirst('file://', '')),
                     fit: BoxFit.contain,
@@ -124,13 +126,28 @@ class NoteAttachmentsSheet extends StatelessWidget {
     }
 
     final uri = Uri.tryParse(attachment.value);
-    if (uri == null || !await launchUrl(uri, mode: LaunchMode.platformDefault)) {
+    if (uri == null ||
+        !await launchUrl(uri, mode: LaunchMode.platformDefault)) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Could not open attachment.')),
         );
       }
     }
+  }
+
+  Future<void> _share(BuildContext context, NoteAttachment attachment) async {
+    if (attachment.type == NoteAttachmentType.image) {
+      final path = attachment.value.replaceFirst('file://', '');
+      if (!attachment.value.startsWith('http://') &&
+          !attachment.value.startsWith('https://') &&
+          !kIsWeb &&
+          File(path).existsSync()) {
+        await Share.shareXFiles([XFile(path)], text: attachment.label);
+        return;
+      }
+    }
+    await Share.share(attachment.value, subject: attachment.label);
   }
 
   Widget _buildLeading(NoteAttachment attachment) {
@@ -146,7 +163,8 @@ class NoteAttachmentsSheet extends StatelessWidget {
           fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined),
         );
-      } else if (!kIsWeb && File(val.replaceFirst('file://', '')).existsSync()) {
+      } else if (!kIsWeb &&
+          File(val.replaceFirst('file://', '')).existsSync()) {
         imgWidget = Image.file(
           File(val.replaceFirst('file://', '')),
           width: 40,
@@ -201,7 +219,8 @@ class NoteAttachmentsSheet extends StatelessWidget {
                       separatorBuilder: (_, __) => const Divider(height: 1),
                       itemBuilder: (context, index) {
                         final attachment = attachments[index];
-                        final isImage = attachment.type == NoteAttachmentType.image;
+                        final isImage =
+                            attachment.type == NoteAttachmentType.image;
                         return ListTile(
                           key: ValueKey('attachment-${attachment.value}'),
                           leading: _buildLeading(attachment),
@@ -217,6 +236,7 @@ class NoteAttachmentsSheet extends StatelessWidget {
                           ),
                           trailing: const Icon(Icons.open_in_new, size: 18),
                           onTap: () => _open(context, attachment),
+                          onLongPress: () => _share(context, attachment),
                         );
                       },
                     ),

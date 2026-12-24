@@ -8,4 +8,10 @@ void main() {
     }
     expect(activityMatchesQuery('running', 'zo'), isFalse);
   });
+
+  test('supports wildcard action searches in the calendar', () {
+    expect(activityMatchesQuery('start zo 50mg', '*start* zo 50mg'), isTrue);
+    expect(activityMatchesQuery('stop zo 50mg', '*start* zo 50mg'), isFalse);
+    expect(activityMatchesQuery('start zo 50mg', 'start*zo'), isTrue);
+  });
 }
