@@ -46,7 +46,7 @@ Improve the requested editing, navigation, list, activity, timer, image, and vis
 ### Phase 5 — Validation and handoff
 - [x] Format edited Dart files, check changed source diagnostics, and run `git diff --check`.
 - [x] Activity query unit tests pass (2). Database-backed tests are blocked by missing system `libsqlite3.so`; tests importing flutter_quill fail to compile because the installed Flutter SDK added `TextInputClient.onFocusReceived`, which pinned flutter_quill 9.5.15 does not implement. These environment/dependency baseline failures are reported, not asserted as passing.
-- [ ] Final branch/PR handoff still required.
+- [x] PR opened against `main`: https://github.com/chrisK00/notel/pull/4 (branch `copilot/notel-improvements`, initial commit `c639b68`).
 - [x] Keep this file as the continuation/handoff record; see status above for items intentionally deferred.
 
 ## Investigation notes
