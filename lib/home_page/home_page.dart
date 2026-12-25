@@ -317,7 +317,7 @@ class _HomePageState extends State<HomePage> {
                           }
                           return noteRow(context, provider.notes[index]);
                         },
-                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        separatorBuilder: (_, __) => const Divider(height: 0.5),
                         itemCount: provider.notes.length + 1),
                   ),
                 ]),
