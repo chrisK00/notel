@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notel/home_page/category_icon_picker.dart';
+import 'package:notel/home_page/category_drawer.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:notel/home_page/home_page.dart';
 import 'package:notel/infrastructure/category_repository.dart';
@@ -129,6 +130,41 @@ void main() {
 
     // Verify last edited timestamp is shown for Note 1
     expect(find.textContaining('Last edited'), findsOneWidget);
+  });
+
+  testWidgets('Recently opened drawer shows plain text instead of Quill JSON',
+      (tester) async {
+    await tester.runAsync(() async {
+      await db.insert('Settings', {
+        'id': 'recentNoteId',
+        'value': '3',
+      });
+    });
+    final scaffoldKey = GlobalKey<ScaffoldState>();
+    final notesProvider = NotesProvider();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<NotesProvider>.value(
+        value: notesProvider,
+        child: MaterialApp(
+          home: Scaffold(
+            key: scaffoldKey,
+            drawer: const CategoryDrawer(),
+            body: const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+    scaffoldKey.currentState!.openDrawer();
+    await tester.pumpAndSettle();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 150)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Recently opened'), findsOneWidget);
+    expect(find.text('Quick note preview text'), findsOneWidget);
+    expect(find.textContaining('{"insert"'), findsNothing);
   });
 
   testWidgets('long press opens note actions and can move a note to a folder',
@@ -340,13 +376,14 @@ void main() {
     expect(find.text('Last edited date'), findsOneWidget);
     expect(find.text('Sort options'), findsOneWidget);
 
-    expect(find.text('Created'), findsOneWidget);
-    expect(find.text('Name'), findsOneWidget);
-    expect(find.text('Last modified'), findsOneWidget);
+    expect(find.textContaining('Created'), findsOneWidget);
+    expect(find.textContaining('Name'), findsOneWidget);
+    expect(find.textContaining('Last modified'), findsOneWidget);
 
     final sortItem = find
         .ancestor(
-            of: find.text('Created'), matching: find.byType(PopupMenuItem<int>))
+            of: find.textContaining('Created'),
+            matching: find.byType(PopupMenuItem<int>))
         .first;
     final itemSize = tester.getSize(sortItem);
     expect(itemSize.height, lessThanOrEqualTo(36.0));

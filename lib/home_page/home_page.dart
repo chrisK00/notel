@@ -9,6 +9,7 @@ import 'package:notel/home_page/category_drawer.dart';
 import 'package:notel/infrastructure/auto_backup_service.dart';
 import 'package:notel/infrastructure/category_icons.dart';
 import 'package:notel/infrastructure/db.dart';
+import 'package:notel/infrastructure/note_preview.dart';
 import 'package:notel/infrastructure/settings_repository.dart';
 import 'package:notel/note_page/new_note_page.dart';
 import 'package:notel/note_page/note_page_repository.dart';
@@ -521,20 +522,23 @@ class _HomePageState extends State<HomePage> {
                 _categoryMenuHeader(context, 'Sort options'),
                 _categoryMenuItem(
                   value: 11,
-                  text:
-                      'Created ${provider.sort == NoteSort.created ? (provider.sortDescending ? '↓' : '↑') : ''}',
+                  text: provider.sort == NoteSort.created
+                      ? 'Created ${provider.sortDescending ? '↓' : '↑'}'
+                      : 'Created',
                   checked: provider.sort == NoteSort.created,
                 ),
                 _categoryMenuItem(
                   value: 12,
-                  text:
-                      'Name ${provider.sort == NoteSort.name ? (provider.sortDescending ? '↓' : '↑') : ''}',
+                  text: provider.sort == NoteSort.name
+                      ? 'Name ${provider.sortDescending ? '↓' : '↑'}'
+                      : 'Name',
                   checked: provider.sort == NoteSort.name,
                 ),
                 _categoryMenuItem(
                   value: 13,
-                  text:
-                      'Last modified ${provider.sort == NoteSort.modified ? (provider.sortDescending ? '↓' : '↑') : ''}',
+                  text: provider.sort == NoteSort.modified
+                      ? 'Last modified ${provider.sortDescending ? '↓' : '↑'}'
+                      : 'Last modified',
                   checked: provider.sort == NoteSort.modified,
                 ),
                 const PopupMenuDivider(height: 1),
@@ -1096,8 +1100,8 @@ class _HomePageState extends State<HomePage> {
       constraints: BoxConstraints(minHeight: categoryWithoutNoteDate ? 77 : 72),
       child: Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: showNoteDate ? 16 : (imagePath != null ? 12 : 20),
-          vertical: showNoteDate ? 8 : (imagePath != null ? 10 : 20),
+          horizontal: showNoteDate ? 16 : 8,
+          vertical: showNoteDate ? 8 : 10,
         ),
         child: IntrinsicHeight(
           child: Row(
@@ -1148,9 +1152,12 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ),
                 const SizedBox(width: 12),
-              ] else if (imagePath != null) ...[
-                buildNoteImageThumbnail(imagePath, size: 56),
-                const SizedBox(width: 12),
+              ] else if (categoryWithoutNoteDate) ...[
+                if (imagePath != null)
+                  buildNoteImageThumbnail(imagePath, size: 44)
+                else
+                  const SizedBox(width: 44, height: 44),
+                const SizedBox(width: 8),
               ],
               Expanded(
                 child: Column(
@@ -1163,7 +1170,7 @@ class _HomePageState extends State<HomePage> {
                             ? _highlightedText(
                                 _hideNoteTextSettings.value
                                     ? ''
-                                    : n.displayText,
+                                    : extractNotePreviewText(n.displayText),
                                 _activeQuery,
                                 overflow: TextOverflow.ellipsis,
                                 maxLines: 2,
@@ -1439,7 +1446,7 @@ class _HomePageState extends State<HomePage> {
                   final t = templates[index];
                   final label = t.title?.trim().isNotEmpty == true
                       ? t.title!
-                      : t.displayText.trim();
+                      : extractNotePreviewText(t.displayText);
                   return ListTile(
                     leading: const Icon(Icons.description_outlined),
                     title: Text(

@@ -1,14 +1,11 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard;
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_quill/quill_delta.dart';
 import 'package:notel/infrastructure/editor_shortcut.dart';
 
 import 'calculator_sheet.dart';
-import 'exercise_embed.dart';
 import 'image_embed.dart';
-import 'comment_threads_sheet.dart';
 import 'notel_clipboard.dart';
 import 'section_divider.dart';
 
@@ -18,41 +15,139 @@ class NoteTextToolbar extends StatelessWidget {
     required QuillController controller,
     required this.noteId,
     this.shortcuts = const [],
-    this.onCommentsClosed,
   }) : _controller = controller;
+
+  /// Shows a bottom sheet with common text formatting options.
+  void _showFormatPicker(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 16, top: 4, bottom: 4),
+                child: Text(
+                  'Text formatting',
+                  style: Theme.of(sheetContext).textTheme.labelSmall,
+                ),
+              ),
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.format_bold),
+                title: const Text('Bold'),
+                onTap: () {
+                  _controller.formatSelection(Attribute.bold);
+                  Navigator.pop(sheetContext);
+                },
+              ),
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.format_italic),
+                title: const Text('Italic'),
+                onTap: () {
+                  _controller.formatSelection(Attribute.italic);
+                  Navigator.pop(sheetContext);
+                },
+              ),
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.format_underlined),
+                title: const Text('Underline'),
+                onTap: () {
+                  _controller.formatSelection(Attribute.underline);
+                  Navigator.pop(sheetContext);
+                },
+              ),
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.strikethrough_s),
+                title: const Text('Strikethrough'),
+                onTap: () {
+                  _controller.formatSelection(Attribute.strikeThrough);
+                  Navigator.pop(sheetContext);
+                },
+              ),
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.format_size),
+                title: const Text('Inline code'),
+                onTap: () {
+                  _controller.formatSelection(Attribute.inlineCode);
+                  Navigator.pop(sheetContext);
+                },
+              ),
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.format_quote),
+                title: const Text('Quote'),
+                onTap: () {
+                  _controller.formatSelection(Attribute.blockQuote);
+                  Navigator.pop(sheetContext);
+                },
+              ),
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.code),
+                title: const Text('Code block'),
+                onTap: () {
+                  _controller.formatSelection(Attribute.codeBlock);
+                  Navigator.pop(sheetContext);
+                },
+              ),
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.only(left: 16, top: 4, bottom: 4),
+                child: Text(
+                  'Clear formatting',
+                  style: Theme.of(sheetContext).textTheme.labelSmall,
+                ),
+              ),
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.format_clear),
+                title: const Text('Clear all formatting'),
+                onTap: () {
+                  _controller
+                      .formatSelection(Attribute.clone(Attribute.bold, null));
+                  _controller
+                      .formatSelection(Attribute.clone(Attribute.italic, null));
+                  _controller.formatSelection(
+                      Attribute.clone(Attribute.underline, null));
+                  _controller.formatSelection(
+                      Attribute.clone(Attribute.strikeThrough, null));
+                  _controller.formatSelection(
+                      Attribute.clone(Attribute.inlineCode, null));
+                  _controller
+                      .formatSelection(Attribute.clone(Attribute.script, null));
+                  Navigator.pop(sheetContext);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static bool _looksLikeUrl(String text) {
+    final lower = text.toLowerCase();
+    if (lower.startsWith('http://') ||
+        lower.startsWith('https://') ||
+        lower.startsWith('www.')) {
+      return true;
+    }
+    final uri = Uri.tryParse(text);
+    return uri != null && uri.hasScheme && !text.contains(' ');
+  }
 
   final QuillController _controller;
   final int noteId;
   final List<EditorShortcut> shortcuts;
-
-  /// Called after the comments sheet closes so the editor can refresh highlights.
-  final VoidCallback? onCommentsClosed;
-
-  Future<void> _showComments(BuildContext context) {
-    final selection = _controller.selection;
-    final validSelection = selection.isValid && !selection.isCollapsed;
-    final startOffset = validSelection ? selection.start : 0;
-    final endOffset = validSelection ? selection.end : 0;
-    final quotedText = validSelection
-        ? _controller.document
-            .getPlainText(startOffset, endOffset - startOffset)
-        : '';
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (context) => Padding(
-        padding: MediaQuery.viewInsetsOf(context),
-        child: CommentThreadsSheet(
-          noteId: noteId,
-          quotedText: quotedText,
-          startOffset: startOffset,
-          endOffset: endOffset,
-        ),
-      ),
-    ).then((_) => onCommentsClosed?.call());
-  }
 
   void _showCalculator(BuildContext context) {
     showModalBottomSheet<void>(
@@ -63,184 +158,225 @@ class NoteTextToolbar extends StatelessWidget {
     );
   }
 
-  void _showHeaderPicker(BuildContext context) {
+  /// Combined font size + heading picker (one "Aa" button).
+  void _showStylePicker(BuildContext context) {
     showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
-      barrierColor: Colors.transparent,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final option in const [
-              ('Normal', null),
-              ('Heading 1', 1),
-              ('Heading 2', 2),
-              ('Heading 3', 3),
-            ])
-              ListTile(
-                title: Text(option.$1),
-                onTap: () {
-                  _controller.formatSelection(
-                    Attribute.fromKeyValue(Attribute.header.key, option.$2),
-                  );
-                  Navigator.of(context).pop();
-                },
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 16, top: 4, bottom: 4),
+                child: Text(
+                  'Heading',
+                  style: Theme.of(sheetContext).textTheme.labelSmall,
+                ),
               ),
-          ],
+              for (final option in const [
+                ('Normal text', null),
+                ('Heading 1', 1),
+                ('Heading 2', 2),
+                ('Heading 3', 3),
+              ])
+                ListTile(
+                  dense: true,
+                  title: Text(
+                    option.$1,
+                    style: option.$2 == null
+                        ? null
+                        : TextStyle(
+                            fontSize: switch (option.$2) {
+                              1 => 22.0,
+                              2 => 19.0,
+                              _ => 17.0,
+                            },
+                            fontWeight: FontWeight.bold,
+                          ),
+                  ),
+                  onTap: () {
+                    _controller.formatSelection(
+                      Attribute.fromKeyValue(Attribute.header.key, option.$2),
+                    );
+                    Navigator.of(sheetContext).pop();
+                  },
+                ),
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.only(left: 16, top: 4, bottom: 4),
+                child: Text(
+                  'Font size',
+                  style: Theme.of(sheetContext).textTheme.labelSmall,
+                ),
+              ),
+              for (final option in const [
+                ('Small', 'small'),
+                ('Normal', null),
+                ('Large', 'large'),
+                ('Huge', 'huge'),
+              ])
+                ListTile(
+                  dense: true,
+                  title: Text(
+                    option.$1,
+                    style: TextStyle(
+                      fontSize: switch (option.$1) {
+                        'Small' => 12.0,
+                        'Large' => 20.0,
+                        'Huge' => 26.0,
+                        _ => 16.0,
+                      },
+                    ),
+                  ),
+                  onTap: () {
+                    _controller.formatSelection(
+                      Attribute.fromKeyValue(Attribute.size.key, option.$2),
+                    );
+                    Navigator.of(sheetContext).pop();
+                  },
+                ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  void _showFontSizePicker(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      barrierColor: Colors.transparent,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final option in const [
-              ('Small', 'small'),
-              ('Large', 'large'),
-              ('Huge', 'huge'),
-              ('Normal', null),
-            ])
-              ListTile(
-                title: Text(option.$1),
-                onTap: () {
-                  _controller.formatSelection(
-                    Attribute.fromKeyValue(Attribute.size.key, option.$2),
-                  );
-                  Navigator.of(context).pop();
-                },
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Ellipsis (⋯) overflow sheet — image, exercise, calculator + extra formatting.
+  /// Ellipsis (⋯) overflow sheet — quick inserts + extra formatting.
   void _showMoreSheet(BuildContext context) {
     showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
-      barrierColor: Colors.transparent,
+      showDragHandle: true,
+      isScrollControlled: true,
       builder: (sheetContext) => Material(
         color: Theme.of(context).colorScheme.surface,
         child: SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Quick-insert row: image / exercise / calculator
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  _EllipsisButton(
-                    icon: Icons.image_outlined,
-                    label: 'Image',
-                    onTap: () {
-                      Navigator.pop(sheetContext);
-                      pickAndInsertImage(context, _controller);
-                    },
-                  ),
-                  _EllipsisButton(
-                    icon: Icons.fitness_center,
-                    label: 'Exercise',
-                    onTap: () async {
-                      Navigator.pop(sheetContext);
-                      await _insertExercise(context);
-                    },
-                  ),
-                  _EllipsisButton(
-                    icon: Icons.calculate_outlined,
-                    label: 'Calculator',
-                    onTap: () {
-                      Navigator.pop(sheetContext);
-                      _showCalculator(context);
-                    },
-                  ),
-                ],
-              ),
-              ListTile(
-                leading: const Icon(Icons.keyboard_command_key_outlined),
-                title: const Text('Custom shortcuts'),
-                subtitle: Text(shortcuts.isEmpty
-                    ? 'No shortcuts configured'
-                    : '${shortcuts.length} configured'),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  _showShortcuts(context);
-                },
-              ),
-              const Divider(height: 1),
-              QuillToolbar.simple(
-                configurations: QuillSimpleToolbarConfigurations(
-                  controller: _controller,
-                  multiRowsDisplay: true,
-                  showFontSize: false,
-                  showSubscript: true,
-                  showSuperscript: true,
-                  showClearFormat: true,
-                  showAlignmentButtons: true,
-                  showIndent: false,
-                  showFontFamily: false,
-                  showBoldButton: false,
-                  showItalicButton: true,
-                  showUnderLineButton: true,
-                  showStrikeThrough: true,
-                  showColorButton: false,
-                  showBackgroundColorButton: false,
-                  showHeaderStyle: false,
-                  showListNumbers: true,
-                  showListBullets: false,
-                  showListCheck: false,
-                  showCodeBlock: true,
-                  showQuote: true,
-                  showLink: false,
-                  showUndo: false,
-                  showRedo: false,
-                  showSearchButton: false,
-                  showInlineCode: true,
-                  showLineHeightButton: false,
-                  showDirection: true,
-                  showClipboardCut: false,
-                  showClipboardCopy: false,
-                  showClipboardPaste: false,
-                  customButtons: [
-                    QuillToolbarCustomButtonOptions(
-                      icon: const Icon(Icons.copy_all, size: 18),
-                      tooltip: 'Copy current line',
-                      onPressed: () => NotelClipboard.copyLine(_controller),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    _EllipsisButton(
+                      icon: Icons.image_outlined,
+                      label: 'Image',
+                      onTap: () {
+                        Navigator.pop(sheetContext);
+                        pickAndInsertImage(context, _controller);
+                      },
                     ),
-                    QuillToolbarCustomButtonOptions(
-                      icon: const Icon(Icons.cut, size: 18),
-                      tooltip: 'Cut formatted text',
-                      onPressed: () => NotelClipboard.cutSelection(_controller),
-                    ),
-                    QuillToolbarCustomButtonOptions(
-                      tooltip: 'Font color',
-                      childBuilder: (options, extraOptions) =>
-                          QuillToolbarColorButton(
-                        controller: extraOptions.controller,
-                        isBackground: false,
-                      ),
-                    ),
-                    QuillToolbarCustomButtonOptions(
-                      tooltip: 'Background color',
-                      childBuilder: (options, extraOptions) =>
-                          QuillToolbarColorButton(
-                        controller: extraOptions.controller,
-                        isBackground: true,
-                      ),
+                    _EllipsisButton(
+                      icon: Icons.calculate_outlined,
+                      label: 'Calculator',
+                      onTap: () {
+                        Navigator.pop(sheetContext);
+                        _showCalculator(context);
+                      },
                     ),
                   ],
                 ),
-              ),
-            ],
+                ListTile(
+                  leading: const Icon(Icons.keyboard_command_key_outlined),
+                  title: const Text('Custom shortcuts'),
+                  subtitle: Text(shortcuts.isEmpty
+                      ? 'No shortcuts configured'
+                      : '${shortcuts.length} configured'),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _showShortcuts(context);
+                  },
+                ),
+                ListTile(
+                  key: const ValueKey('clear-formatting'),
+                  leading: const Icon(Icons.format_clear),
+                  title: const Text('Clear formatting'),
+                  subtitle: const Text('Remove formatting from selected text'),
+                  onTap: () {
+                    final attributes = <Attribute>{};
+                    for (final style in _controller.getAllSelectionStyles()) {
+                      attributes.addAll(style.attributes.values);
+                    }
+                    for (final attribute in attributes) {
+                      _controller.formatSelection(
+                        Attribute.clone(attribute, null),
+                      );
+                    }
+                    Navigator.pop(sheetContext);
+                  },
+                ),
+                const Divider(height: 1),
+                QuillToolbar.simple(
+                  configurations: QuillSimpleToolbarConfigurations(
+                    controller: _controller,
+                    multiRowsDisplay: true,
+                    showFontSize: false,
+                    showSubscript: true,
+                    showSuperscript: true,
+                    showClearFormat: true,
+                    showAlignmentButtons: true,
+                    showIndent: false,
+                    showFontFamily: false,
+                    showBoldButton: false,
+                    showItalicButton: true,
+                    showUnderLineButton: true,
+                    showStrikeThrough: true,
+                    showColorButton: false,
+                    showBackgroundColorButton: false,
+                    showHeaderStyle: false,
+                    showListNumbers: true,
+                    showListBullets: false,
+                    showListCheck: true,
+                    showCodeBlock: true,
+                    showQuote: true,
+                    showLink: false,
+                    showUndo: false,
+                    showRedo: false,
+                    showSearchButton: false,
+                    showInlineCode: true,
+                    showLineHeightButton: false,
+                    showDirection: true,
+                    showClipboardCut: false,
+                    showClipboardCopy: false,
+                    showClipboardPaste: false,
+                    customButtons: [
+                      QuillToolbarCustomButtonOptions(
+                        icon: const Icon(Icons.copy_all, size: 18),
+                        tooltip: 'Copy current line',
+                        onPressed: () => NotelClipboard.copyLine(_controller),
+                      ),
+                      QuillToolbarCustomButtonOptions(
+                        icon: const Icon(Icons.cut, size: 18),
+                        tooltip: 'Cut formatted text',
+                        onPressed: () =>
+                            NotelClipboard.cutSelection(_controller),
+                      ),
+                      QuillToolbarCustomButtonOptions(
+                        tooltip: 'Font color',
+                        childBuilder: (options, extraOptions) =>
+                            QuillToolbarColorButton(
+                          controller: extraOptions.controller,
+                          isBackground: false,
+                        ),
+                      ),
+                      QuillToolbarCustomButtonOptions(
+                        tooltip: 'Background color',
+                        childBuilder: (options, extraOptions) =>
+                            QuillToolbarColorButton(
+                          controller: extraOptions.controller,
+                          isBackground: true,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -295,6 +431,96 @@ class NoteTextToolbar extends StatelessWidget {
       ..formatText(start, result.text.length, LinkAttribute(result.url));
   }
 
+  /// Opens the link dialog with the URL prefilled (used by paste-as-link).
+  Future<void> _showLinkDialogPrefilled(
+    BuildContext context, {
+    required String url,
+  }) async {
+    final selection = _controller.selection;
+    if (!selection.isValid) return;
+
+    final start = selection.start;
+    final length = selection.end - selection.start;
+    final selectedText =
+        length > 0 ? _controller.document.getPlainText(start, length) : url;
+
+    final result = await showDialog<_LinkDraft>(
+      context: context,
+      builder: (context) => _LinkDialog(
+        initialText: selectedText,
+        initialUrl: url,
+      ),
+    );
+    if (result == null) return;
+
+    _controller
+      ..replaceText(start, length, result.text, null)
+      ..formatText(start, result.text.length, LinkAttribute(result.url));
+  }
+
+  /// Paste as a clickable link: if the clipboard holds a URL, open the link
+  /// dialog prefilled with it. Otherwise fall back to a normal paste.
+  Future<void> _pasteAsLink(BuildContext context) async {
+    final data = await Clipboard.getData('text/plain');
+    final clipboardText = data?.text?.trim() ?? '';
+
+    if (clipboardText.isEmpty || !_looksLikeUrl(clipboardText)) {
+      await NotelClipboard.pasteClipboard(_controller);
+      return;
+    }
+
+    if (!context.mounted) return;
+    await _showLinkDialogPrefilled(context, url: clipboardText);
+  }
+
+  /// Bottom sheet offering list type options anchored reliably at the bottom.
+  void _showListPickerBottomSheet(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(left: 16, top: 8, bottom: 4),
+              child: Text(
+                'List type',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.format_list_numbered, size: 18),
+              title: const Text('Numbered list'),
+              onTap: () {
+                _controller.formatSelection(Attribute.ol);
+                Navigator.of(sheetContext).pop();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.format_list_bulleted, size: 18),
+              title: const Text('Bullet list'),
+              onTap: () {
+                _controller.formatSelection(Attribute.ul);
+                Navigator.of(sheetContext).pop();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.check_box_outline_blank, size: 18),
+              title: const Text('Checklist'),
+              onTap: () {
+                _controller.formatSelection(Attribute.unchecked);
+                Navigator.of(sheetContext).pop();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _insertSectionDivider() {
     final selection = _controller.selection;
     if (!selection.isValid) return;
@@ -308,35 +534,6 @@ class NoteTextToolbar extends StatelessWidget {
       insertion.insert('\n');
     }
     insertion.insert({SectionDividerEmbedBuilder.type: ''});
-    if (end < plainText.length && plainText[end] != '\n') {
-      insertion.insert('\n');
-    }
-
-    _controller.replaceText(
-      start,
-      selection.end - selection.start,
-      insertion,
-      TextSelection.collapsed(offset: start + insertion.length.toInt()),
-    );
-  }
-
-  Future<void> _insertExercise(BuildContext context) async {
-    final exercise = await showExerciseDialog(context);
-    if (exercise == null) return;
-
-    final selection = _controller.selection;
-    if (!selection.isValid) return;
-    final plainText = _controller.document.toPlainText();
-    final start = selection.start;
-    final end = selection.end;
-    final insertion = Delta();
-
-    if (start > 0 && plainText[start - 1] != '\n') {
-      insertion.insert('\n');
-    }
-    insertion.insert({
-      ExerciseEmbedBuilder.type: jsonEncode(exercise.toJson()),
-    });
     if (end < plainText.length && plainText[end] != '\n') {
       insertion.insert('\n');
     }
@@ -370,9 +567,37 @@ class NoteTextToolbar extends StatelessWidget {
             showRedo: true,
             showSearchButton: true,
             buttonOptions: QuillSimpleToolbarButtonOptions(
-              bold: const QuillToolbarToggleStyleButtonOptions(
+              bold: QuillToolbarToggleStyleButtonOptions(
                 iconSize: 21,
                 iconButtonFactor: 2,
+                childBuilder: (options, extra) => Tooltip(
+                  message: 'Bold (hold for formatting options)',
+                  child: GestureDetector(
+                    onLongPress: () => _showFormatPicker(extra.context),
+                    child: IconButton(
+                      icon: Icon(
+                        Icons.format_bold,
+                        size: options.iconSize ?? 18,
+                        color: extra.isToggled
+                            ? Theme.of(extra.context).colorScheme.primary
+                            : null,
+                      ),
+                      onPressed: extra.onPressed,
+                    ),
+                  ),
+                ),
+              ),
+              listBullets: QuillToolbarToggleStyleButtonOptions(
+                childBuilder: (options, extra) => _HoldButton(
+                  tooltip: 'Bullet list (hold for more)',
+                  icon: Icons.format_list_bulleted,
+                  size: options.iconSize ?? 18,
+                  isActive: extra.isToggled,
+                  onPress: extra.onPressed,
+                  // Use a bottom sheet for reliable positioning instead of
+                  // a popup menu anchored at an unreliable render object.
+                  onHold: () => _showListPickerBottomSheet(context),
+                ),
               ),
               undoHistory: QuillToolbarHistoryButtonOptions(
                 childBuilder: (options, extra) => IconButton(
@@ -398,42 +623,43 @@ class NoteTextToolbar extends StatelessWidget {
             showIndent: true,
             showListNumbers: false,
             showListBullets: true,
-            showListCheck: true,
+            showListCheck: false,
             showQuote: false,
             showLink: false,
             showClipboardCopy: false,
             showClipboardCut: false,
             showClipboardPaste: false,
             customButtons: [
+              // Combined font size + heading picker (single "Aa" button).
               QuillToolbarCustomButtonOptions(
-                icon: const Icon(Icons.format_size, size: 18),
-                tooltip: 'Font size',
-                onPressed: () => _showFontSizePicker(context),
-              ),
-              QuillToolbarCustomButtonOptions(
-                icon: const Icon(Icons.title, size: 18),
-                tooltip: 'Text style',
-                onPressed: () => _showHeaderPicker(context),
+                icon: const Icon(Icons.text_fields, size: 18),
+                tooltip: 'Font size & heading',
+                onPressed: () => _showStylePicker(context),
               ),
               QuillToolbarCustomButtonOptions(
                 icon: const Icon(Icons.horizontal_rule, size: 18),
                 tooltip: 'Insert divider',
                 onPressed: _insertSectionDivider,
               ),
+              // Copy — hold to cut
               QuillToolbarCustomButtonOptions(
-                icon: const Icon(Icons.mode_comment_outlined, size: 18),
-                tooltip: 'Comments',
-                onPressed: () => _showComments(context),
+                childBuilder: (options, extra) => _HoldButton(
+                  tooltip: 'Copy (hold to Cut)',
+                  icon: Icons.copy,
+                  size: 18,
+                  onPress: () => NotelClipboard.copySelection(_controller),
+                  onHold: () => NotelClipboard.cutSelection(_controller),
+                ),
               ),
+              // Paste — hold to paste as link
               QuillToolbarCustomButtonOptions(
-                icon: const Icon(Icons.copy, size: 18),
-                tooltip: 'Copy formatted text',
-                onPressed: () => NotelClipboard.copySelection(_controller),
-              ),
-              QuillToolbarCustomButtonOptions(
-                icon: const Icon(Icons.paste, size: 18),
-                tooltip: 'Paste formatted text',
-                onPressed: () => NotelClipboard.pasteClipboard(_controller),
+                childBuilder: (options, extra) => _HoldButton(
+                  tooltip: 'Paste (hold to Paste as link)',
+                  icon: Icons.paste,
+                  size: 18,
+                  onPress: () => NotelClipboard.pasteClipboard(_controller),
+                  onHold: () => _pasteAsLink(context),
+                ),
               ),
               QuillToolbarCustomButtonOptions(
                 icon: const Icon(Icons.link, size: 18),
@@ -449,6 +675,44 @@ class NoteTextToolbar extends StatelessWidget {
             multiRowsDisplay: false,
             controller: _controller,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Reusable toolbar icon button that supports both tap and long-press.
+/// Used for buttons where holding reveals an alternate action.
+class _HoldButton extends StatelessWidget {
+  const _HoldButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPress,
+    required this.onHold,
+    this.size = 18,
+    this.isActive = false,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final double size;
+  final bool isActive;
+  final VoidCallback? onPress;
+  final VoidCallback onHold;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: GestureDetector(
+        onLongPress: onHold,
+        child: IconButton(
+          icon: Icon(
+            icon,
+            size: size,
+            color: isActive ? Theme.of(context).colorScheme.primary : null,
+          ),
+          onPressed: onPress,
         ),
       ),
     );
@@ -473,7 +737,7 @@ class _EllipsisButton extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

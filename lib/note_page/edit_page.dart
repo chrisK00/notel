@@ -13,11 +13,13 @@ class EditPage extends StatefulWidget {
     super.key,
     required this.noteId,
     this.initialNote,
+    this.recoveryDraft,
     this.highlightQuery,
   });
 
   final int noteId;
   final Note? initialNote;
+  final NoteRecoveryDraft? recoveryDraft;
   final SearchQuery? highlightQuery;
 
   @override
@@ -26,16 +28,27 @@ class EditPage extends StatefulWidget {
 
 class _EditPageState extends NoteBasePage<EditPage> {
   @override
+  bool get hasInitialRecoveryDraft => widget.recoveryDraft != null;
+
+  @override
   void initState() {
     if (widget.initialNote != null) {
       note = widget.initialNote!;
+      final draft = widget.recoveryDraft;
+      if (draft != null) {
+        note
+          ..displayText = draft.bodyJson
+          ..title = draft.title;
+      }
       if (!note.title.isNullOrWhitespace()) {
         textEditingController.text = note.title!;
       }
       if (note.displayText.isNotEmpty) {
         try {
           final json = jsonDecode(note.displayText);
-          controller.document = Document.fromJson(json);
+          controller.document = Document.fromJson(
+            NoteBasePage.sanitizeDelta(json as List<dynamic>),
+          );
         } catch (_) {}
       }
       if (widget.highlightQuery != null) {
@@ -47,12 +60,18 @@ class _EditPageState extends NoteBasePage<EditPage> {
 
   @override
   Future initNote() async {
-    if (widget.initialNote != null) return;
-
-    final fetched = await NotePageRepository.getNoteById(widget.noteId);
+    final fetched = widget.initialNote ??
+        await NotePageRepository.getNoteById(widget.noteId);
     if (!mounted) return;
     note = fetched;
-    if (!note.title.isNullOrWhitespace() && textEditingController.text != note.title) {
+    final draft = widget.recoveryDraft;
+    if (draft != null) {
+      note
+        ..displayText = draft.bodyJson
+        ..title = draft.title;
+    }
+    if (!note.title.isNullOrWhitespace() &&
+        textEditingController.text != note.title) {
       textEditingController.text = note.title!;
     }
 
@@ -65,7 +84,8 @@ class _EditPageState extends NoteBasePage<EditPage> {
 
     try {
       final json = jsonDecode(note.displayText);
-      final newDoc = Document.fromJson(json);
+      final newDoc =
+          Document.fromJson(NoteBasePage.sanitizeDelta(json as List<dynamic>));
       if (controller.document.toPlainText() != newDoc.toPlainText()) {
         setState(() {
           controller.document = newDoc;
@@ -86,7 +106,7 @@ class _EditPageState extends NoteBasePage<EditPage> {
         note.title.isNullOrWhitespace()) {
       await provider.remove(note.id);
     } else {
-      provider.update(note.id);
+      await provider.update(note.id);
     }
   }
 }

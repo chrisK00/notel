@@ -4,8 +4,10 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_quill/quill_delta.dart';
+import 'package:notel/console.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -14,16 +16,51 @@ import 'package:path_provider/path_provider.dart';
 // ---------------------------------------------------------------------------
 
 Future<String?> copyImageToAppStorage(String sourcePath) async {
+  final docsDir = await getApplicationDocumentsDirectory();
+  final imagesDir = Directory(p.join(docsDir.path, 'note_images'));
+  await imagesDir.create(recursive: true);
+
+  final sourceExtension = p.extension(sourcePath);
+  final extension = sourceExtension.toLowerCase();
+  final format = switch (extension) {
+    '.jpg' || '.jpeg' => CompressFormat.jpeg,
+    '.png' => CompressFormat.png,
+    _ => null,
+  };
+  final outputExtension = switch (format) {
+    CompressFormat.jpeg => '.jpg',
+    CompressFormat.png => '.png',
+    _ => sourceExtension,
+  };
+  final dest = p.join(
+    imagesDir.path,
+    '${DateTime.now().millisecondsSinceEpoch}$outputExtension',
+  );
+
+  if (format != null) {
+    try {
+      final compressedFile = await FlutterImageCompress.compressAndGetFile(
+        sourcePath,
+        dest,
+        quality: 80,
+        minWidth: 1920,
+        minHeight: 1080,
+        format: format,
+      );
+      if (compressedFile != null) return compressedFile.path;
+    } on UnimplementedError catch (error) {
+      writeLine('Image compression unavailable; copying original: $error');
+    } on Exception catch (error, stackTrace) {
+      writeLine(
+          'Image compression failed; copying original: $error\n$stackTrace');
+    }
+  }
+
   try {
-    final docsDir = await getApplicationDocumentsDirectory();
-    final imagesDir = Directory(p.join(docsDir.path, 'note_images'));
-    await imagesDir.create(recursive: true);
-    final ext = p.extension(sourcePath);
-    final fileName = '${DateTime.now().millisecondsSinceEpoch}$ext';
-    final dest = p.join(imagesDir.path, fileName);
     await File(sourcePath).copy(dest);
     return dest;
-  } catch (_) {
+  } on FileSystemException catch (error, stackTrace) {
+    writeLine('Could not copy image into app storage: $error\n$stackTrace');
     return null;
   }
 }
@@ -43,7 +80,12 @@ Future<void> pickAndInsertImage(
   final sourcePath = result.files.first.path;
   if (sourcePath == null) return;
 
-  final destPath = await copyImageToAppStorage(sourcePath);
+  String? destPath;
+  try {
+    destPath = await copyImageToAppStorage(sourcePath);
+  } on Exception catch (error, stackTrace) {
+    writeLine('Could not store selected image: $error\n$stackTrace');
+  }
   if (destPath == null) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -84,11 +126,11 @@ void _insertImageEmbed(QuillController controller, String imagePath) {
 class ImageEmbedBuilder extends EmbedBuilder {
   const ImageEmbedBuilder();
 
-  /// Sentinel: fill available width, uncapped height.
-  static const double fullWidth = -1.0;
+  /// Reference scale width (Medium = 320.0).
+  static const double baseWidth = 320.0;
 
-  /// Default pixel width for a newly inserted image.
-  static const double defaultWidth = 200.0;
+  /// Default pixel width for a newly inserted image (Mini = 0.5x of base = 160.0).
+  static const double defaultWidth = 160.0;
 
   /// Max height as a fraction of the stored width for non-full images.
   /// At 200 px wide this gives a 200 px tall cap — 200×200.
@@ -134,14 +176,6 @@ class ImageEmbedBuilder extends EmbedBuilder {
         1,
         StyleAttribute('width:$w'),
       ),
-      onDelete: readOnly
-          ? null
-          : () => controller.replaceText(
-                node.documentOffset,
-                1,
-                '',
-                TextSelection.collapsed(offset: node.documentOffset),
-              ),
     );
   }
 }
@@ -156,14 +190,12 @@ class _ResizableImage extends StatefulWidget {
     required this.initialWidth,
     required this.readOnly,
     required this.onWidthChanged,
-    required this.onDelete,
   });
 
   final String imagePath;
   final double initialWidth;
   final bool readOnly;
   final ValueChanged<double> onWidthChanged;
-  final VoidCallback? onDelete;
 
   @override
   State<_ResizableImage> createState() => _ResizableImageState();
@@ -185,32 +217,11 @@ class _ResizableImageState extends State<_ResizableImage> {
     if (old.initialWidth != widget.initialWidth) _width = widget.initialWidth;
   }
 
-  bool get _isFull => _width == ImageEmbedBuilder.fullWidth;
-
   /// Height cap for a fixed-width image.
   double get _maxHeight => _width * ImageEmbedBuilder._heightRatio;
 
   Widget _buildImage() {
     final path = widget.imagePath;
-
-    if (_isFull) {
-      // Full-width banner: uncapped height, image proportions respected.
-      Widget img;
-      if (path.startsWith('http://') || path.startsWith('https://')) {
-        img = Image.network(path,
-            width: double.infinity,
-            fit: BoxFit.contain,
-            errorBuilder: (_, __, ___) => _buildBroken());
-      } else if (!kIsWeb) {
-        img = Image.file(File(path.replaceFirst('file://', '')),
-            width: double.infinity,
-            fit: BoxFit.contain,
-            errorBuilder: (_, __, ___) => _buildBroken());
-      } else {
-        img = _buildBroken();
-      }
-      return SizedBox(width: double.infinity, child: img);
-    }
 
     // Fixed size: constrain to width × maxHeight, contain without cropping.
     Widget img;
@@ -237,17 +248,6 @@ class _ResizableImageState extends State<_ResizableImage> {
   }
 
   Widget _buildBroken() {
-    if (_isFull) {
-      return Container(
-        width: double.infinity,
-        height: 80,
-        color: Colors.grey.shade200,
-        child: const Center(
-          child:
-              Icon(Icons.broken_image_outlined, size: 32, color: Colors.grey),
-        ),
-      );
-    }
     return Container(
       width: _width,
       height: _maxHeight,
@@ -262,37 +262,39 @@ class _ResizableImageState extends State<_ResizableImage> {
   }
 
   Future<void> _showSizePicker(BuildContext context) async {
-    final screenWidth = MediaQuery.of(context).size.width;
+    final availableWidth = (MediaQuery.sizeOf(context).width - 32)
+        .clamp(80.0, double.infinity)
+        .toDouble();
     final options = <(String, double)>[
-      ('Tiny  (80 × 80)', 80),
-      ('Small  (200 × 200)', ImageEmbedBuilder.defaultWidth),
-      ('Medium  (¼ width)', (screenWidth * 0.25).roundToDouble()),
-      ('Large  (½ width)', (screenWidth * 0.5).roundToDouble()),
-      ('Extra large  (¾ width)', (screenWidth * 0.75).roundToDouble()),
-      ('Full width', ImageEmbedBuilder.fullWidth),
+      ('Tiny (80 × 80)', 80),
+      ('Small (¼ width)', (availableWidth * 0.25).roundToDouble()),
+      ('Medium (½ width)', (availableWidth * 0.5).roundToDouble()),
+      ('Large (¾ width)', (availableWidth * 0.75).roundToDouble()),
+      ('Full width', availableWidth),
     ];
     final chosen = await showModalBottomSheet<double>(
       context: context,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-              child: Text('Image size',
-                  style: Theme.of(ctx).textTheme.titleMedium),
-            ),
-            for (final opt in options)
-              ListTile(
-                title: Text(opt.$1),
-                trailing: (_width == opt.$2 ||
-                        (_isFull && opt.$2 == ImageEmbedBuilder.fullWidth))
-                    ? const Icon(Icons.check)
-                    : null,
-                onTap: () => Navigator.pop(ctx, opt.$2),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Text(
+                  'Image size',
+                  style: Theme.of(ctx).textTheme.titleMedium,
+                ),
               ),
-            const SizedBox(height: 8),
-          ],
+              for (final opt in options)
+                ListTile(
+                  title: Text(opt.$1),
+                  trailing: _width == opt.$2 ? const Icon(Icons.check) : null,
+                  onTap: () => Navigator.pop(ctx, opt.$2),
+                ),
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
       ),
     );
@@ -324,7 +326,7 @@ class _ResizableImageState extends State<_ResizableImage> {
         fit: StackFit.passthrough,
         children: [
           imageWidget,
-          if (_selected) ...[
+          if (_selected)
             Positioned(
               top: 4,
               right: 4,
@@ -353,24 +355,6 @@ class _ResizableImageState extends State<_ResizableImage> {
                 ),
               ),
             ),
-            if (widget.onDelete != null)
-              Positioned(
-                top: 4,
-                right: 90,
-                child: GestureDetector(
-                  onTap: widget.onDelete,
-                  child: Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: Colors.red.shade600,
-                      shape: BoxShape.circle,
-                    ),
-                    child:
-                        const Icon(Icons.close, color: Colors.white, size: 14),
-                  ),
-                ),
-              ),
-          ],
         ],
       ),
     );

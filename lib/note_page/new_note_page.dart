@@ -44,15 +44,21 @@ class _NewNotePageState extends NoteBasePage<NewNotePage> {
 
       // Pre-populate with the template's body.
       if (template.displayText.isNotEmpty) {
+        // Strip stale search highlight color/background attributes
+        // before the content is shown and persisted.
+        var persistedText = template.displayText;
         try {
           final json = jsonDecode(template.displayText);
+          final sanitized =
+              NoteBasePage.sanitizeDelta(json as List<dynamic>);
+          persistedText = jsonEncode(sanitized);
           setState(() {
-            controller.document = Document.fromJson(json);
+            controller.document = Document.fromJson(sanitized);
           });
         } catch (_) {}
         // Persist to DB so the note is consistent if the app is backgrounded.
-        await NotePageRepository.updateNoteText(note.id, template.displayText);
-        note.displayText = template.displayText;
+        await NotePageRepository.updateNoteText(note.id, persistedText);
+        note.displayText = persistedText;
       }
     }
   }

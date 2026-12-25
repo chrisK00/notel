@@ -1,21 +1,54 @@
+import 'dart:convert';
+
 import 'package:notel/infrastructure/db.dart';
 import 'package:notel/infrastructure/date_only.dart';
-import 'package:notel/infrastructure/note_comment_repository.dart';
+import 'package:sqflite/sqflite.dart';
 
 import '../infrastructure/note.dart';
 import '../infrastructure/settings_repository.dart';
 
+class NoteRecoveryDraft {
+  const NoteRecoveryDraft({required this.bodyJson, required this.title});
+
+  final String bodyJson;
+  final String? title;
+
+  factory NoteRecoveryDraft.fromStoredValue(String value) {
+    final decoded = jsonDecode(value);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Invalid note recovery draft.');
+    }
+    final bodyJson = decoded['body'];
+    final title = decoded['title'];
+    if (bodyJson is! String ||
+        jsonDecode(bodyJson) is! List<dynamic> ||
+        (title != null && title is! String)) {
+      throw const FormatException('Invalid note recovery draft.');
+    }
+    return NoteRecoveryDraft(bodyJson: bodyJson, title: title as String?);
+  }
+
+  String toStoredValue() => jsonEncode({'body': bodyJson, 'title': title});
+}
+
 class NotePageRepository {
+  static String _recoveryDraftKey(int noteId) => 'noteRecoveryDraft:$noteId';
+
   static Future<Note> getNoteById(int noteId) async {
     final getNoteResult = await Db.instance
         .query(Db.noteTable, where: "id= ?", whereArgs: [noteId], limit: 1);
     return Note.fromMap(getNoteResult.first);
   }
 
-  static Future deleteNote(int noteId) async {
-    await NoteCommentRepository.deleteForNote(noteId);
-    await Db.instance
-        .delete(Db.noteTable, where: 'id = ?', whereArgs: [noteId]);
+  static Future<void> deleteNote(int noteId) async {
+    await Db.instance.transaction((txn) async {
+      await txn.delete(Db.noteTable, where: 'id = ?', whereArgs: [noteId]);
+      await txn.delete(
+        Db.settingsTable,
+        where: 'id = ?',
+        whereArgs: [_recoveryDraftKey(noteId)],
+      );
+    });
   }
 
   static Future<Note> createNote({int? categoryId}) async {
@@ -80,8 +113,7 @@ class NotePageRepository {
         where: 'id = ?', whereArgs: [noteId]);
   }
 
-  /// Persists an editor's body and title together so lifecycle saves cannot
-  /// leave a partially updated note if the app is suspended mid-write.
+  /// Saves the editor content and removes its recovery draft atomically.
   static Future<void> saveNoteContent(
       int noteId, String jsonText, String? title) async {
     final now = DateTime.now();
@@ -91,6 +123,43 @@ class NotePageRepository {
         {'text': jsonText, 'title': title, 'lastModified': now.toString()},
         where: 'id = ?',
         whereArgs: [noteId],
+      );
+      await txn.delete(
+        Db.settingsTable,
+        where: 'id = ?',
+        whereArgs: [_recoveryDraftKey(noteId)],
+      );
+    });
+  }
+
+  static Future<void> saveRecoveryDraft(
+      int noteId, String bodyJson, String? title) async {
+    final draft =
+        NoteRecoveryDraft(bodyJson: bodyJson, title: title).toStoredValue();
+    await Db.instance.transaction((txn) async {
+      await txn.insert(
+        Db.settingsTable,
+        {'id': _recoveryDraftKey(noteId), 'value': draft},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
+  }
+
+  static Future<NoteRecoveryDraft?> getRecoveryDraft(int noteId) async {
+    final setting = await SettingsRepository(Db.instance).getOrNull(
+      _recoveryDraftKey(noteId),
+      StringSettings.fromMap,
+    );
+    if (setting == null) return null;
+    return NoteRecoveryDraft.fromStoredValue(setting.value);
+  }
+
+  static Future<void> discardRecoveryDraft(int noteId) async {
+    await Db.instance.transaction((txn) async {
+      await txn.delete(
+        Db.settingsTable,
+        where: 'id = ?',
+        whereArgs: [_recoveryDraftKey(noteId)],
       );
     });
   }

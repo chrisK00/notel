@@ -35,7 +35,7 @@ class UserGuidePage extends StatelessWidget {
             icon: Icons.fitness_center,
             children: [
               Text(
-                  'Skapa en anteckning per pass, eller en per vecka om du vill samla flera pass. Skriv datum och passets namn i titeln. Lägg övningar, set, repetitioner och vikt i innehållet. Vill du hålla anteckningen kompakt? Tryck på träningsikonen i verktygsfältet för ett expanderbart övningskort.'),
+                  'Skapa en anteckning per pass, eller en per vecka om du vill samla flera pass. Skriv datum och passets namn i titeln. Använd rubriker (Rubrik 2 eller 3) för övningsnamn, vanliga rader eller punktlistor för set, repetitioner och vikt, samt horisontella avdelare (―) mellan övningar för visuell separation.'),
               _CopyableExample(
                 text: 'Helkropp – 2026-11-18\n'
                     'Känsla: bra\n'
@@ -149,10 +149,9 @@ class UserGuidePage extends StatelessWidget {
               Text(
                   'Markera text och välj Insert URL för att göra den till en länk. Med en markör utan markering kan du skriva länktexten och adressen, så infogas länken där markören står. Knappen skapar länkar men redigerar inte redan befintliga länkar.'),
               Text(
-                  'Tryck på bildikonen i verktygsfältet för att infoga en bild i anteckningstexten. Tryck på bilden för att markera den och dra i kanten för att ändra storleken. Bilder ingår inte i säkerhetskopian.'),
+                  'Tryck på bildikonen i verktygsfältet för att infoga en bild i anteckningstexten. Tryck på bilden för att markera den och dra i kanten för att ändra storleken. Nedskalade kopior sparas i säkerhetskopian; originalbilderna ändras inte.'),
               Text(
-                  'Markera ett ord eller en fras och tryck på Comments för att starta en kommentarstråd. Du kan svara direkt i tråden.'),
-              Text('På mobil öppnas länkens meny med ett långt tryck.'),
+                  'På mobil öppnas länkens meny med ett långt tryck.'),
               Text(
                   'I Settings kan du aktivera automatisk redigering av befintliga anteckningar och välja en genväg som infogar aktuell tid. Under Custom Shortcuts sparas ändringar direkt utan att du behöver trycka Spara två gånger.'),
             ],
@@ -186,7 +185,7 @@ class UserGuidePage extends StatelessWidget {
               Text(
                   'I Settings > Backup kan du exportera eller importera en krypterad säkerhetskopia. Veckovis säkerhetskopiering kräver en vald mapp och ett lösenord.'),
               Text(
-                  'OBS: Säkerhetskopian innehåller all anteckningstext och kategorier men inte inbäddade bilder. Bilder sparas lokalt i appens lagring och ingår inte i den krypterade säkerhetskopian. Exportera bilder separat om du vill säkerhetskopiera dem.'),
+                  'Säkerhetskopian innehåller anteckningstext, kategorier och nedskalade kopior av inbäddade bilder. Originalbilderna på enheten ändras inte. Äldre säkerhetskopior kan fortfarande importeras.'),
               Text(
                   'Spara lösenordet säkert. Utan det går det inte att läsa in den krypterade säkerhetskopian.'),
               Text(

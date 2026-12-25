@@ -6,7 +6,7 @@ import '../infrastructure/category.dart';
 import 'package:sqflite_common/sqlite_api.dart';
 
 class DebugUtil {
-  static Future<void> seedDatabase() async {
+static Future<void> seedDatabase() async {
     await Db.instance.delete(Db.noteTable);
     await Db.instance.delete(Db.categoryTable);
     await Db.instance.insert(Db.categoryTable, Category(id: 1, name: 'Debug Category').toMap());

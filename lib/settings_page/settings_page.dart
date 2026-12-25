@@ -54,7 +54,8 @@ class _SettingsPageState extends State<SettingsPage> {
   double _previewTitleFontSize = 17;
   double _lastEditedOpacity = .85;
   double _editorFontSize = 16;
-  double _editorRowSpacing = 6;
+  double _editorRowSpacing = 1;
+  double _listItemSize = 18;
   bool _autoBackupEnabled = false;
   String _autoBackupDirectory = "";
   String _autoBackupPassword = "";
@@ -101,6 +102,10 @@ class _SettingsPageState extends State<SettingsPage> {
       StringSettings.lastEditedOpacityKey,
       StringSettings.fromMap,
     );
+    final listItemSize = await _settingsRepository.getOrNull(
+      StringSettings.listItemSizeKey,
+      StringSettings.fromMap,
+    );
     final autoDir = await _settingsRepository.getOrNull(
       StringSettings.autoBackupDirectoryKey,
       StringSettings.fromMap,
@@ -142,6 +147,7 @@ class _SettingsPageState extends State<SettingsPage> {
           (double.tryParse(lastEditedOpacity?.value ?? '') ?? .85)
               .clamp(0.0, 1.0)
               .toDouble();
+      _listItemSize = double.tryParse(listItemSize?.value ?? '') ?? 18;
       _autoBackupEnabled = autoEnabled?.value ?? false;
       _autoBackupDirectory = autoDir?.value ?? "";
       _autoBackupPassword = autoPass?.value ?? "";
@@ -152,7 +158,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _editorFontSize =
           (double.tryParse(editorFontSize?.value ?? '') ?? 16).clamp(12, 30);
       _editorRowSpacing =
-          (double.tryParse(editorRowSpacing?.value ?? '') ?? 6).clamp(0, 20);
+          (double.tryParse(editorRowSpacing?.value ?? '') ?? 1).clamp(0, 12);
     });
   }
 
@@ -176,6 +182,20 @@ class _SettingsPageState extends State<SettingsPage> {
       appBar: AppBar(
         title: const Text('Settings'),
         centerTitle: true,
+        actions: [
+          IconButton(
+            tooltip: 'Help',
+            icon: const Icon(Icons.help_outline),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const UserGuidePage(),
+                ),
+              );
+            },
+          ),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -231,82 +251,6 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           const SizedBox(height: 16),
 
-          _sectionLabel('Appearance'),
-          Card(
-            child: Column(
-              children: [
-                RadioListTile<AppTheme>(
-                  secondary: const Icon(Icons.dark_mode_outlined),
-                  title: const Text('Dark'),
-                  subtitle: const Text('Charcoal dark appearance'),
-                  value: AppTheme.dark,
-                  groupValue: widget.currentTheme,
-                  onChanged: _selectAppTheme,
-                ),
-                const Divider(height: 1),
-                RadioListTile<AppTheme>(
-                  secondary: const Icon(Icons.brightness_2),
-                  title: const Text('Pure Black'),
-                  subtitle: const Text('Pitch black for OLED screens'),
-                  value: AppTheme.black,
-                  groupValue: widget.currentTheme,
-                  onChanged: _selectAppTheme,
-                ),
-                const Divider(height: 1),
-                RadioListTile<AppTheme>(
-                  secondary: const Icon(Icons.light_mode_outlined),
-                  title: const Text('Light'),
-                  subtitle: const Text('Bright appearance'),
-                  value: AppTheme.light,
-                  groupValue: widget.currentTheme,
-                  onChanged: _selectAppTheme,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          _sectionLabel('Text appearance'),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  title: Text('Preview text (${_previewFontSize.round()}px)'),
-                  subtitle: Slider(
-                    value: _previewFontSize,
-                    min: 12,
-                    max: 22,
-                    divisions: 10,
-                    onChanged: _setPreviewFontSize,
-                  ),
-                ),
-                ListTile(
-                  title: Text(
-                      'Preview title (${_previewTitleFontSize.round()}px)'),
-                  subtitle: Slider(
-                    value: _previewTitleFontSize,
-                    min: 14,
-                    max: 28,
-                    divisions: 14,
-                    onChanged: _setPreviewTitleFontSize,
-                  ),
-                ),
-                ListTile(
-                  title: Text(
-                      'Last edited opacity (${(_lastEditedOpacity * 100).round()}%)'),
-                  subtitle: Slider(
-                    value: _lastEditedOpacity,
-                    min: 0,
-                    max: 1,
-                    divisions: 20,
-                    onChanged: _setLastEditedOpacity,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-
           _sectionLabel('Editor'),
           Card(
             child: Column(
@@ -336,8 +280,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   subtitle: Slider(
                     value: _editorRowSpacing,
                     min: 0,
-                    max: 20,
-                    divisions: 10,
+                    max: 12,
+                    divisions: 12,
                     onChanged: _setEditorRowSpacing,
                   ),
                 ),
@@ -520,12 +464,98 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           const SizedBox(height: 16),
+
+          _sectionLabel('Text appearance'),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  title: Text('Preview text (${_previewFontSize.round()}px)'),
+                  subtitle: Slider(
+                    value: _previewFontSize,
+                    min: 12,
+                    max: 22,
+                    divisions: 10,
+                    onChanged: _setPreviewFontSize,
+                  ),
+                ),
+                ListTile(
+                  title: Text(
+                      'Preview title (${_previewTitleFontSize.round()}px)'),
+                  subtitle: Slider(
+                    value: _previewTitleFontSize,
+                    min: 14,
+                    max: 28,
+                    divisions: 14,
+                    onChanged: _setPreviewTitleFontSize,
+                  ),
+                ),
+                ListTile(
+                  title: Text(
+                      'Last edited opacity (${(_lastEditedOpacity * 100).round()}%)'),
+                  subtitle: Slider(
+                    value: _lastEditedOpacity,
+                    min: 0,
+                    max: 1,
+                    divisions: 20,
+                    onChanged: _setLastEditedOpacity,
+                  ),
+                ),
+                ListTile(
+                  title: Text('List item size (${_listItemSize.round()}px)'),
+                  subtitle: Slider(
+                    value: _listItemSize,
+                    min: 10,
+                    max: 32,
+                    divisions: 22,
+                    onChanged: _setListItemSize,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          _sectionLabel('Appearance'),
+          Card(
+            child: Column(
+              children: [
+                RadioListTile<AppTheme>(
+                  secondary: const Icon(Icons.dark_mode_outlined),
+                  title: const Text('Dark'),
+                  subtitle: const Text('Charcoal dark appearance'),
+                  value: AppTheme.dark,
+                  groupValue: widget.currentTheme,
+                  onChanged: _selectAppTheme,
+                ),
+                const Divider(height: 1),
+                RadioListTile<AppTheme>(
+                  secondary: const Icon(Icons.brightness_2),
+                  title: const Text('Pure Black'),
+                  subtitle: const Text('Pitch black for OLED screens'),
+                  value: AppTheme.black,
+                  groupValue: widget.currentTheme,
+                  onChanged: _selectAppTheme,
+                ),
+                const Divider(height: 1),
+                RadioListTile<AppTheme>(
+                  secondary: const Icon(Icons.light_mode_outlined),
+                  title: const Text('Light'),
+                  subtitle: const Text('Bright appearance'),
+                  value: AppTheme.light,
+                  groupValue: widget.currentTheme,
+                  onChanged: _selectAppTheme,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // User guide link at the bottom
           Card(
             child: ListTile(
               leading: const Icon(Icons.menu_book_outlined),
               title: const Text('Användarguide'),
-              subtitle: const Text(
-                  'Kom igång med anteckningar, kategorier och säkerhetskopior'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () {
                 Navigator.push(
@@ -945,13 +975,22 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  Future<void> _setListItemSize(double value) async {
+    setState(() => _listItemSize = value);
+    await _settingsRepository.insertOrUpdate(
+      StringSettings.listItemSizeKey,
+      () => StringSettings(StringSettings.listItemSizeKey, value.toString())
+          .toMap(),
+    );
+  }
+
   Future<void> exportNotes() async {
     try {
       final encryptionKey = await _promptForEncryptionKey();
       if (encryptionKey == null || encryptionKey.isEmpty) return;
 
       final backupPayload = await SettingsPageRepository.createBackupPayload();
-      final encrypted = await SimpleEncryptor.encodeAsync(
+      final encrypted = await SimpleEncryptor.encodeBackupAsync(
           jsonEncode(backupPayload), encryptionKey);
 
       final targetDir = await getTemporaryDirectory();
@@ -960,7 +999,7 @@ class _SettingsPageState extends State<SettingsPage> {
       final filePath = '${targetDir.path}/$fileName';
 
       final file = File(filePath);
-      await file.writeAsString(encrypted);
+      await file.writeAsBytes(encrypted);
 
       final result = await Share.shareXFiles(
         [XFile(file.path)],
@@ -996,10 +1035,10 @@ class _SettingsPageState extends State<SettingsPage> {
       if (encryptionKey == null || encryptionKey.isEmpty) return;
 
       final file = File(result.files.single.path!);
-      final fileContent = await file.readAsString();
+      final fileContent = await file.readAsBytes();
 
       final decryptedJson =
-          await SimpleEncryptor.decryptAsync(fileContent, encryptionKey);
+          await SimpleEncryptor.decodeBackupAsync(fileContent, encryptionKey);
       final dynamic decoded = jsonDecode(decryptedJson);
 
       await SettingsPageRepository.restoreBackupPayload(decoded);

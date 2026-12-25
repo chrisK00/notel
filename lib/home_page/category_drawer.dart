@@ -3,6 +3,7 @@ import 'package:notel/home_page/category_icon_picker.dart';
 import 'package:notel/infrastructure/category_icons.dart';
 import 'package:notel/infrastructure/db.dart';
 import 'package:notel/infrastructure/note.dart';
+import 'package:notel/infrastructure/note_preview.dart';
 import 'package:notel/infrastructure/settings_repository.dart';
 import 'package:notel/note_page/edit_page.dart';
 import 'package:notel/note_page/note_page_repository.dart';
@@ -148,7 +149,10 @@ class CategoryDrawer extends StatelessWidget {
                       subtitle: Text(
                         recent.title?.trim().isNotEmpty == true
                             ? recent.title!.trim()
-                            : recent.displayText.trim().split('\n').first,
+                            : extractNotePreviewText(recent.displayText)
+                                .trim()
+                                .split('\n')
+                                .first,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),

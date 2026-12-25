@@ -71,15 +71,16 @@ class AutoBackupService {
 
       final backupPayload = await SettingsPageRepository.createBackupPayload();
       final jsonString = jsonEncode(backupPayload);
-      final encrypted = await SimpleEncryptor.encodeAsync(jsonString, passSetting.value);
+      final encrypted = await SimpleEncryptor.encodeBackupAsync(
+          jsonString, passSetting.value);
 
       final fileName = 'notel_backup_${DateFormat('yyyyMMdd').format(DateTime.now())}.enc';
       final backupFile = File('${targetDir.path}${Platform.pathSeparator}$fileName');
-      await backupFile.writeAsString(encrypted);
+      await backupFile.writeAsBytes(encrypted);
 
       // Also write a latest snapshot for quick access
       final latestFile = File('${targetDir.path}${Platform.pathSeparator}notel_backup_latest.enc');
-      await latestFile.writeAsString(encrypted);
+      await latestFile.writeAsBytes(encrypted);
 
       // Cleanup older dated backup files, keeping the 2 most recent
       await _rotateOldBackups(targetDir);

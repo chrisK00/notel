@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'infrastructure/db.dart';
+import 'infrastructure/note.dart';
 import 'home_page/home_page.dart';
 import 'activity_log/activity_calendar_page.dart';
 import 'notes_provider.dart';
@@ -40,18 +41,42 @@ class AppErrors {
   }
 }
 
+class RecoveryDraftDialog extends StatelessWidget {
+  const RecoveryDraftDialog({super.key});
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: const Text('Recover unsaved edits?'),
+          content: const Text(
+            'A recovery draft was saved when the app went to the background.',
+          ),
+          actions: [
+            TextButton(
+              key: const ValueKey('discard-recovery-draft'),
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Discard draft'),
+            ),
+            FilledButton(
+              key: const ValueKey('restore-recovery-draft'),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Restore edits'),
+            ),
+          ],
+        ),
+      );
+}
+
 void main() {
   runZonedGuarded(() async {
     WidgetsFlutterBinding.ensureInitialized();
     if (Platform.isWindows) {
       sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
     }
-
-// TODO fÃ¶rsiktig pÃ¥ att kÃ¶ra detta pÃ¥ existerande machine, kan ta bort DBn!! borde dÃ¶pa om appen if in debug
-    databaseFactory = databaseFactoryFfi;
     await Db.initialize(useDebugDatabase: kDebugMode);
 
-// TODO comment if running this locally
     if (kDebugMode) {
       log('Db seed');
       await DebugUtil.seedDatabase();
@@ -122,14 +147,62 @@ class _AppState extends State<App> {
     );
     final noteId = int.tryParse(setting?.value ?? '');
     if (noteId == null || !mounted) return;
+    late final Note savedNote;
     try {
-      await NotePageRepository.getNoteById(noteId);
-    } catch (_) {
+      savedNote = await NotePageRepository.getNoteById(noteId);
+    } on StateError {
       return;
+    }
+    NoteRecoveryDraft? recoveryDraft;
+    try {
+      recoveryDraft = await NotePageRepository.getRecoveryDraft(noteId);
+    } catch (error, stackTrace) {
+      log(
+        'Could not read note recovery draft',
+        error: error,
+        stackTrace: stackTrace,
+        name: 'notel.recovery',
+      );
+      AppErrors.showError(
+        'Could not read the recovery draft. Opening the saved note.',
+      );
+    }
+
+    if (!mounted) return;
+    if (recoveryDraft != null) {
+      final rootContext = navigatorKey.currentContext;
+      if (rootContext == null || !rootContext.mounted) return;
+      final shouldRestore = await showDialog<bool>(
+        context: rootContext,
+        barrierDismissible: false,
+        builder: (_) => const RecoveryDraftDialog(),
+      );
+      if (!mounted || shouldRestore == null) return;
+      if (!shouldRestore) {
+        try {
+          await NotePageRepository.discardRecoveryDraft(noteId);
+          recoveryDraft = null;
+        } catch (error, stackTrace) {
+          log(
+            'Could not discard note recovery draft',
+            error: error,
+            stackTrace: stackTrace,
+            name: 'notel.recovery',
+          );
+          AppErrors.showError('Could not discard the recovery draft.');
+          return;
+        }
+      }
     }
     if (!mounted || navigatorKey.currentState == null) return;
     await navigatorKey.currentState!.push<void>(
-      MaterialPageRoute<void>(builder: (_) => EditPage(noteId: noteId)),
+      MaterialPageRoute<void>(
+        builder: (_) => EditPage(
+          noteId: noteId,
+          initialNote: savedNote,
+          recoveryDraft: recoveryDraft,
+        ),
+      ),
     );
   }
 
@@ -176,6 +249,11 @@ class _AppState extends State<App> {
   Widget build(BuildContext context) {
     final darkTheme = ThemeData.dark(useMaterial3: true).copyWith(
       scaffoldBackgroundColor: const Color.fromARGB(255, 40, 40, 40),
+      textSelectionTheme: const TextSelectionThemeData(
+        cursorColor: Color(0xFF9E8FD0),
+        selectionColor: Color.fromARGB(80, 124, 77, 255),
+        selectionHandleColor: Color(0xFF9E8FD0),
+      ),
     );
     final blackTheme = ThemeData.dark(useMaterial3: true).copyWith(
       scaffoldBackgroundColor: Colors.black,
@@ -201,10 +279,20 @@ class _AppState extends State<App> {
         brightness: Brightness.dark,
         surface: const Color.fromARGB(255, 20, 20, 20),
       ),
+      textSelectionTheme: const TextSelectionThemeData(
+        cursorColor: Color(0xFF9E8FD0),
+        selectionColor: Color.fromARGB(80, 124, 77, 255),
+        selectionHandleColor: Color(0xFF9E8FD0),
+      ),
     );
     final lightTheme = ThemeData(
       colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
       useMaterial3: true,
+      textSelectionTheme: const TextSelectionThemeData(
+        cursorColor: Colors.deepPurple,
+        selectionColor: Color.fromARGB(80, 103, 58, 183),
+        selectionHandleColor: Colors.deepPurple,
+      ),
     );
 
     return MaterialApp(
@@ -272,7 +360,7 @@ class _AppState extends State<App> {
         BottomNavigationBarItem(
             icon: Icon(Icons.folder_outlined), label: 'Categories'),
         BottomNavigationBarItem(
-            icon: Icon(Icons.calendar_month_outlined), label: 'Kalender'),
+            icon: Icon(Icons.calendar_month_outlined), label: 'Calendar'),
         BottomNavigationBarItem(icon: Icon(Icons.settings), label: 'Settings'),
       ],
     );

@@ -112,7 +112,6 @@ class HomePageRepository {
     final args = <Object>[];
 
     if (categoryId == null) conditions.add('hidden = 0');
-
     if (categoryId != null) {
       conditions.add('categoryId = ?');
       args.add(categoryId);

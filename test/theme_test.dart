@@ -43,7 +43,8 @@ void main() {
 
     await repo.insertOrUpdate(
       StringSettings.themeModeKey,
-      () => StringSettings(StringSettings.themeModeKey, AppTheme.black.name).toMap(),
+      () => StringSettings(StringSettings.themeModeKey, AppTheme.black.name)
+          .toMap(),
     );
 
     final blackSetting = await repo.getOrNull(
@@ -55,7 +56,8 @@ void main() {
 
     await repo.insertOrUpdate(
       StringSettings.themeModeKey,
-      () => StringSettings(StringSettings.themeModeKey, AppTheme.light.name).toMap(),
+      () => StringSettings(StringSettings.themeModeKey, AppTheme.light.name)
+          .toMap(),
     );
 
     final lightSetting = await repo.getOrNull(
@@ -68,6 +70,11 @@ void main() {
 
   testWidgets('SettingsPage displays theme options and triggers callbacks',
       (tester) async {
+    tester.view.physicalSize = const Size(1080, 2424);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     AppTheme currentTheme = AppTheme.dark;
     AppTheme? changedTheme;
 
@@ -86,6 +93,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(
+      find.text('Dark'),
+      100.0,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
     expect(find.text('Dark'), findsOneWidget);
     expect(find.text('Pure Black'), findsOneWidget);
     expect(find.text('Light'), findsOneWidget);
@@ -104,5 +119,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(changedTheme, AppTheme.dark);
     expect(currentTheme, AppTheme.dark);
+
+    await tester.scrollUntilVisible(
+      find.text('Användarguide'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 }

@@ -7,7 +7,10 @@ import 'package:notel/infrastructure/note.dart';
 import 'package:notel/infrastructure/settings_repository.dart';
 import 'package:notel/note_page/edit_page.dart';
 import 'package:notel/note_page/new_note_page.dart';
+import 'package:notel/note_page/note_base_page.dart';
+import 'package:notel/note_page/note_page_repository.dart';
 import 'package:notel/notes_provider.dart';
+import 'package:notel/main.dart' as notel_app;
 import 'package:provider/provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -73,12 +76,56 @@ void main() {
     await db.close();
   });
 
+  test('sanitizeDelta removes red text colors and preserves other formatting',
+      () {
+    final sanitized = NoteBasePage.sanitizeDelta([
+      {
+        'insert': 'Material red',
+        'attributes': {'color': '#FFF44336', 'bold': true},
+      },
+      {
+        'insert': 'Pure red',
+        'attributes': {'color': '#FFFF0000'},
+      },
+      {
+        'insert': 'Green',
+        'attributes': {'color': '#FF00FF00'},
+      },
+      {'insert': '\n'},
+    ]);
+
+    expect(sanitized[0], {
+      'insert': 'Material red',
+      'attributes': {'bold': true},
+    });
+    expect(sanitized[1], {'insert': 'Pure red'});
+    expect(sanitized[2], {
+      'insert': 'Green',
+      'attributes': {'color': '#FF00FF00'},
+    });
+  });
+
   test('BoolSettings autoEditExistingNotes roundtrip', () {
     final setting = BoolSettings(BoolSettings.autoEditExistingNotesKey, true);
     final map = setting.toMap();
     final restored = BoolSettings.fromMap(map);
     expect(restored.id, BoolSettings.autoEditExistingNotesKey);
     expect(restored.value, isTrue);
+  });
+
+  test('discarding a recovery draft leaves the saved note unchanged', () async {
+    await NotePageRepository.saveRecoveryDraft(
+      1,
+      r'[{"insert":"Unsaved body\n"}]',
+      'Unsaved title',
+    );
+
+    await NotePageRepository.discardRecoveryDraft(1);
+
+    expect(await NotePageRepository.getRecoveryDraft(1), isNull);
+    final savedNote = await NotePageRepository.getNoteById(1);
+    expect(savedNote.title, 'Existing Note');
+    expect(savedNote.displayText, r'[{"insert":"Line 1\nLine 2\n"}]');
   });
 
   testWidgets('NewNotePage defaults to autofocus enabled', (tester) async {
@@ -271,15 +318,16 @@ void main() {
       quillWidget.configurations.controller.document.length - 1,
     );
     expect(quillWidget.focusNode.hasFocus, isTrue);
-    final saveButtonOpacity = tester.widget<Opacity>(
-      find
-          .ancestor(
-            of: find.byIcon(Icons.save),
-            matching: find.byType(Opacity),
-          )
-          .first,
+    final saveButtonIcon = tester.widget<Icon>(
+      find.byIcon(Icons.save),
     );
-    expect(saveButtonOpacity.opacity, 0);
+    // No unsaved changes — icon should be dim (not primary colour).
+    expect(
+      saveButtonIcon.color,
+      isNot(Theme.of(tester.element(find.byIcon(Icons.save)))
+          .colorScheme
+          .primary),
+    );
 
     final controller = quillWidget.configurations.controller;
     final insertPos = controller.selection.baseOffset;
@@ -291,15 +339,14 @@ void main() {
     );
     await tester.pump();
 
-    final changedSaveButtonOpacity = tester.widget<Opacity>(
-      find
-          .ancestor(
-            of: find.byIcon(Icons.save),
-            matching: find.byType(Opacity),
-          )
-          .first,
+    final changedSaveButtonIcon = tester.widget<Icon>(
+      find.byIcon(Icons.save),
     );
-    expect(changedSaveButtonOpacity.opacity, 1);
+    // Has unsaved changes — icon should be primary colour.
+    expect(
+      changedSaveButtonIcon.color,
+      Theme.of(tester.element(find.byIcon(Icons.save))).colorScheme.primary,
+    );
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 50));
@@ -339,5 +386,142 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 50));
+  });
+
+  testWidgets('backgrounding drafts edits; explicit Save commits them',
+      (tester) async {
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => NotesProvider(),
+        child: const MaterialApp(
+          home: EditPage(noteId: 1),
+        ),
+      ),
+    );
+    await tester.runAsync(() async {
+      await Future.delayed(const Duration(milliseconds: 150));
+    });
+    await tester.pump(const Duration(milliseconds: 50));
+
+    await tester.enterText(find.byKey(const ValueKey('note-title')), 'Unsaved');
+    final editor = tester.widget<QuillEditor>(find.byType(QuillEditor));
+    final controller = editor.configurations.controller;
+    controller.replaceText(
+      0,
+      controller.document.length - 1,
+      'Unsaved body\n',
+      const TextSelection.collapsed(offset: 13),
+    );
+    await tester.pump();
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+
+    final savedNote = await tester.runAsync(
+      () => db.query('Note', where: 'id = ?', whereArgs: [1]),
+    );
+    expect(savedNote!.single['title'], 'Existing Note');
+    expect(savedNote.single['text'], r'[{"insert":"Line 1\nLine 2\n"}]');
+    final recoveryDraft = await tester.runAsync(
+      () => NotePageRepository.getRecoveryDraft(1),
+    );
+    expect(recoveryDraft?.title, 'Unsaved');
+    expect(recoveryDraft?.bodyJson, contains('Unsaved body'));
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.save));
+    await tester.runAsync(() async {
+      await Future.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
+
+    final explicitlySavedNote = await tester.runAsync(
+      () => db.query('Note', where: 'id = ?', whereArgs: [1]),
+    );
+    expect(explicitlySavedNote!.single['title'], 'Unsaved');
+    expect(explicitlySavedNote.single['text'], contains('Unsaved body'));
+    expect(
+      await tester.runAsync(() => NotePageRepository.getRecoveryDraft(1)),
+      isNull,
+    );
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 50));
+  });
+
+  testWidgets('EditPage opens recovered content as unsaved edits',
+      (tester) async {
+    final savedNote = await tester.runAsync(
+      () => NotePageRepository.getNoteById(1),
+    );
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => NotesProvider(),
+        child: MaterialApp(
+          home: EditPage(
+            noteId: 1,
+            initialNote: savedNote,
+            recoveryDraft: const NoteRecoveryDraft(
+              bodyJson: r'[{"insert":"Recovered body\n"}]',
+              title: 'Recovered title',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(() async {
+      await Future.delayed(const Duration(milliseconds: 150));
+    });
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final titleField =
+        tester.widget<TextField>(find.byKey(const ValueKey('note-title')));
+    expect(titleField.controller!.text, 'Recovered title');
+    final editor = tester.widget<QuillEditor>(find.byType(QuillEditor));
+    expect(editor.configurations.controller.document.toPlainText(),
+        'Recovered body\n');
+    final persistedNote = await tester.runAsync(
+      () => db.query('Note', where: 'id = ?', whereArgs: [1]),
+    );
+    expect(persistedNote!.single['title'], 'Existing Note');
+    expect(persistedNote.single['text'], r'[{"insert":"Line 1\nLine 2\n"}]');
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 50));
+  });
+
+  testWidgets('recovery prompt returns restore and discard choices',
+      (tester) async {
+    bool? choice;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              choice = await showDialog<bool>(
+                context: context,
+                barrierDismissible: false,
+                builder: (_) => const notel_app.RecoveryDraftDialog(),
+              );
+            },
+            child: const Text('Open recovery prompt'),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open recovery prompt'));
+    await tester.pump();
+    expect(find.text('Recover unsaved edits?'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('discard-recovery-draft')));
+    await tester.pump();
+    expect(choice, isFalse);
+
+    await tester.tap(find.text('Open recovery prompt'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('restore-recovery-draft')));
+    await tester.pump();
+    expect(choice, isTrue);
   });
 }

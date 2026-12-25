@@ -10,7 +10,6 @@ import 'package:notel/infrastructure/date_only.dart';
 import 'package:notel/infrastructure/db.dart';
 import 'package:notel/infrastructure/editor_shortcut.dart';
 import 'package:notel/infrastructure/note.dart';
-import 'package:notel/infrastructure/note_comment_repository.dart';
 import 'package:notel/infrastructure/settings_repository.dart';
 import 'package:notel/main.dart';
 import 'package:notel/note_page/note_page_repository.dart';
@@ -21,6 +20,7 @@ import 'package:notel/note_page/image_embed.dart';
 import 'package:notel/note_page/note_text_toolbar.dart';
 import 'package:notel/note_page/note_category_picker.dart';
 import 'package:notel/note_page/timer_sheet.dart';
+import 'package:notel/note_page/timer_service.dart';
 import 'package:notel/notes_provider.dart';
 import 'package:notel/search/search_query.dart';
 import 'package:share_plus/share_plus.dart';
@@ -67,16 +67,17 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
   StreamSubscription<DocChange>? _docChangeSub;
   bool _isExpandingShortcut = false;
   int _editRevision = 0;
-  bool _isSavingInBackground = false;
+  Future<void>? _pendingRecoveryDraftSave;
+  bool _isFinalizingEdits = false;
+  double _lastEditedOpacity = 0.85;
+  double _listItemSize = 18.0;
 
   List<({int offset, int length})> searchMatches = [];
   int searchMatchIndex = 0;
   bool showSearchNavigator = false;
   String searchTermsSummary = '';
   bool _keepScreenOn = false;
-
-  /// Ranges currently highlighted as having comment threads.
-  List<({int offset, int length})> _commentHighlights = [];
+  bool get hasInitialRecoveryDraft => false;
 
   void attachDocListener() {
     _docChangeSub?.cancel();
@@ -95,10 +96,9 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
     super.initState();
     _focusNode.canRequestFocus = isNewNote;
     _lifecycleListener = AppLifecycleListener(
-      onInactive: _saveOnAppBackground,
-      onPause: _saveOnAppBackground,
-      onHide: _saveOnAppBackground,
-      onDetach: _saveOnAppBackground,
+      onInactive: _saveRecoveryDraftOnAppBackground,
+      onPause: _saveRecoveryDraftOnAppBackground,
+      onHide: _saveRecoveryDraftOnAppBackground,
     );
     _initAll();
   }
@@ -122,7 +122,7 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
         FocusManager.instance.primaryFocus?.unfocus();
       }
       attachDocListener();
-      setState(() => hasUnsavedChanges = false);
+      setState(() => hasUnsavedChanges = hasInitialRecoveryDraft);
       await SettingsRepository(Db.instance).insertOrUpdate(
         StringSettings.activeNoteIdKey,
         () => StringSettings(
@@ -137,40 +137,58 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
           note.id.toString(),
         ).toMap(),
       );
-      await refreshCommentHighlights();
     }
   }
 
-  Future<void> _saveOnAppBackground() async {
-    if (!mounted ||
-        !hasUnsavedChanges ||
-        note.id <= 0 ||
-        _isSavingInBackground) {
+  Future<void> _saveRecoveryDraftOnAppBackground() async {
+    if (!mounted || !hasUnsavedChanges || note.id <= 0 || _isFinalizingEdits) {
       return;
     }
-    _isSavingInBackground = true;
-    try {
-      while (mounted && hasUnsavedChanges) {
-        final revision = _editRevision;
-        clearSearchHighlights();
-        _clearCommentHighlights();
-        final json = jsonEncode(controller.document.toDelta().toJson());
-        final title = textEditingController.text;
-        await NotePageRepository.saveNoteContent(note.id, json, title);
-        note
-          ..displayText = json
-          ..title = title
-          ..lastModified = DateTime.now();
-        hasUnsavedChanges = revision != _editRevision;
-        await Provider.of<NotesProvider>(context, listen: false)
-            .update(note.id);
-        if (!hasUnsavedChanges) unawaited(AutoBackupService.checkAndRun());
+
+    final pendingSave = _pendingRecoveryDraftSave;
+    if (pendingSave != null) {
+      try {
+        await pendingSave;
+      } catch (error, stackTrace) {
+        _reportRecoveryDraftSaveFailure(error, stackTrace);
       }
-    } catch (e) {
-      writeLine('Background save failed: $e');
-    } finally {
-      _isSavingInBackground = false;
+      return;
     }
+
+    late final Future<void> save;
+    save = _writeRecoveryDraftUntilCurrent().whenComplete(() {
+      if (identical(_pendingRecoveryDraftSave, save)) {
+        _pendingRecoveryDraftSave = null;
+      }
+    });
+    _pendingRecoveryDraftSave = save;
+    try {
+      await save;
+    } catch (error, stackTrace) {
+      _reportRecoveryDraftSaveFailure(error, stackTrace);
+    }
+  }
+
+  Future<void> _writeRecoveryDraftUntilCurrent() async {
+    var savedRevision = -1;
+    while (mounted && hasUnsavedChanges && savedRevision != _editRevision) {
+      final revision = _editRevision;
+      clearSearchHighlights();
+      final bodyJson = jsonEncode(controller.document.toDelta().toJson());
+      await NotePageRepository.saveRecoveryDraft(
+        note.id,
+        bodyJson,
+        textEditingController.text,
+      );
+      savedRevision = revision;
+    }
+  }
+
+  void _reportRecoveryDraftSaveFailure(Object error, StackTrace stackTrace) {
+    writeLine('Recovery draft save failed: $error\n$stackTrace');
+    AppErrors.showError(
+      'Could not save a recovery draft. Use Save before closing the note.',
+    );
   }
 
   Future<void> _loadSettings() async {
@@ -178,13 +196,15 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
       final repository = SettingsRepository(Db.instance);
       final rows = await repository.db.query(
         Db.settingsTable,
-        where: 'id IN (?, ?, ?, ?, ?)',
+        where: 'id IN (?, ?, ?, ?, ?, ?, ?)',
         whereArgs: [
           StringSettings.timeShortcutKey,
           StringSettings.editorShortcutsKey,
           BoolSettings.autoEditExistingNotesKey,
           StringSettings.editorFontSizeKey,
           StringSettings.editorRowSpacingKey,
+          StringSettings.lastEditedOpacityKey,
+          StringSettings.listItemSizeKey,
         ],
       );
       if (!mounted) return;
@@ -199,9 +219,17 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
             value != null) {
           _autoEditExistingNotes = bool.tryParse(value) ?? false;
         } else if (id == StringSettings.editorFontSizeKey && value != null) {
-          _editorFontSize = (double.tryParse(value) ?? 16).clamp(12, 30);
+          _editorFontSize =
+              (double.tryParse(value) ?? 16).clamp(12, 30).toDouble();
         } else if (id == StringSettings.editorRowSpacingKey && value != null) {
-          _editorRowSpacing = (double.tryParse(value) ?? 6).clamp(0, 20);
+          _editorRowSpacing =
+              (double.tryParse(value) ?? 6).clamp(0, 20).toDouble();
+        } else if (id == StringSettings.lastEditedOpacityKey && value != null) {
+          _lastEditedOpacity =
+              (double.tryParse(value) ?? 0.85).clamp(0.0, 1.0).toDouble();
+        } else if (id == StringSettings.listItemSizeKey && value != null) {
+          _listItemSize =
+              (double.tryParse(value) ?? 18.0).clamp(10.0, 32.0).toDouble();
         }
       }
     } catch (_) {}
@@ -249,6 +277,48 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
       WakelockPlus.disable();
     }
     super.dispose();
+  }
+
+  /// Strips search highlights and red font colors from loaded note deltas.
+  static const _transientColors = {
+    '#6750A4', // search background (purple)
+    '#FFFFFF', // search foreground (white)
+  };
+
+  static bool _isRedTextColor(Object? value) {
+    if (value is! String) return false;
+    final color = value.trim().toLowerCase();
+    if (color == 'red' || color == 'redaccent') return true;
+
+    final hex = color.startsWith('#') ? color.substring(1) : color;
+    if (hex.length != 6 && hex.length != 8) return false;
+    final rgb =
+        int.tryParse(hex.length == 8 ? hex.substring(2) : hex, radix: 16);
+    if (rgb == null) return false;
+
+    final hsv = HSVColor.fromColor(Color(0xFF000000 | rgb));
+    return hsv.saturation >= 0.5 && (hsv.hue <= 20 || hsv.hue >= 340);
+  }
+
+  static List<dynamic> sanitizeDelta(List<dynamic> ops) {
+    return ops.map((op) {
+      if (op is! Map) return op;
+      final attrs = op['attributes'];
+      if (attrs is! Map) return op;
+      final cleaned = Map<String, dynamic>.from(attrs);
+      if (_transientColors.contains(cleaned['color']) ||
+          _isRedTextColor(cleaned['color'])) {
+        cleaned.remove('color');
+      }
+      if (_transientColors.contains(cleaned['background'])) {
+        cleaned.remove('background');
+      }
+      if (cleaned.isEmpty) {
+        final copy = Map<String, dynamic>.from(op)..remove('attributes');
+        return copy;
+      }
+      return {...op, 'attributes': cleaned};
+    }).toList();
   }
 
   Future initNote();
@@ -354,90 +424,40 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
     }
   }
 
-  // ── Comment highlights ──────────────────────────────────────────────────
-
-  /// Muted amber background + white text for comment highlights —
-  /// matches the search highlight style but warm-toned instead of purple.
-  static const _commentBg = BackgroundAttribute('#7A5C00');
-  static const _commentColor = ColorAttribute('#FFFFFF');
-
-  /// Loads top-level comments for this note and applies a background tint to
-  /// each commented range. Clears any previous comment highlights first.
-  Future<void> refreshCommentHighlights() async {
-    if (note.id <= 0) return;
-    _clearCommentHighlights();
+  Future<bool> _onSave(NotesProvider notesProvider) async {
+    _isFinalizingEdits = true;
     try {
-      final comments = await NoteCommentRepository.forNote(note.id);
-      if (!mounted) return;
-      // Only top-level threads (parentId == null) carry offsets.
-      final threads = comments
-          .where((c) => c.parentId == null && c.endOffset > c.startOffset)
-          .toList();
-      if (threads.isEmpty) return;
+      final pendingSave = _pendingRecoveryDraftSave;
+      if (pendingSave != null) await pendingSave;
 
-      final wasUnsaved = hasUnsavedChanges;
-      final docLen = controller.document.length;
-      final ranges = <({int offset, int length})>[];
+      while (true) {
+        final revision = _editRevision;
+        clearSearchHighlights();
+        final json = jsonEncode(controller.document.toDelta().toJson());
+        final title = textEditingController.text;
+        await NotePageRepository.saveNoteContent(note.id, json, title);
 
-      detachDocListener();
-      for (final t in threads) {
-        final start = t.startOffset.clamp(0, docLen - 1);
-        final len = (t.endOffset - t.startOffset).clamp(0, docLen - start);
-        if (len <= 0) continue;
-        controller.formatText(start, len, _commentBg);
-        controller.formatText(start, len, _commentColor);
-        ranges.add((offset: start, length: len));
+        note
+          ..displayText = json
+          ..title = title
+          ..lastModified = DateTime.now();
+        await notesProvider.update(note.id);
+        if (revision == _editRevision) {
+          if (mounted) setState(() => hasUnsavedChanges = false);
+          break;
+        }
       }
-      attachDocListener();
-
-      if (mounted) {
-        setState(() {
-          _commentHighlights = ranges;
-          hasUnsavedChanges = wasUnsaved;
-        });
-      }
-    } catch (_) {}
-  }
-
-  void _clearCommentHighlights() {
-    if (_commentHighlights.isEmpty) return;
-    final wasUnsaved = hasUnsavedChanges;
-    detachDocListener();
-    final clearBg = Attribute.clone(Attribute.background, null);
-    final clearColor = Attribute.clone(Attribute.color, null);
-    for (final r in _commentHighlights) {
-      controller.formatText(r.offset, r.length, clearBg);
-      controller.formatText(r.offset, r.length, clearColor);
-    }
-    attachDocListener();
-    _commentHighlights = [];
-    hasUnsavedChanges = wasUnsaved;
-  }
-
-  Future _onSave(NotesProvider notesProvider) async {
-    setState(() => hasUnsavedChanges = false);
-    clearSearchHighlights();
-    _clearCommentHighlights();
-    final json = jsonEncode(controller.document.toDelta().toJson());
-    try {
-      await NotePageRepository.saveNoteContent(
-          note.id, json, textEditingController.text);
-
-      // Keep JSON on displayText so initNote() can decode it when re-entering the page.
-      // The home list preview is built from the DB query, not this field.
-      note.displayText = json;
-
-      note.title = textEditingController.text;
-      if (mounted) {
-        setState(() => note.lastModified = DateTime.now());
-      }
-      await notesProvider.update(note.id);
       AutoBackupService.checkAndRun();
-      await refreshCommentHighlights();
+      return true;
     } catch (e) {
-      setState(() => hasUnsavedChanges = true);
-      AppErrors.showError('Failed to save note. Please try again.');
+      if (mounted) {
+        setState(() => hasUnsavedChanges = true);
+        AppErrors.showError('Failed to save note. Please try again.');
+      }
       writeLine('Update failed, error: $e');
+      return false;
+    } finally {
+      _isFinalizingEdits = false;
     }
   }
 
@@ -543,24 +563,38 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
     );
   }
 
-  Future _showSaveDialog(NotesProvider notesProvider) async {
-    if (hasUnsavedChanges) {
-      final shouldSave = await showDialog<bool>(
-          context: context,
-          builder: (context) => const YesOrNoDialog(
-              title: "Save changes?",
-              dangerBtnText: "ignore",
-              successBtnText: "Save"));
+  Future<bool> _showSaveDialog(NotesProvider notesProvider) async {
+    if (!hasUnsavedChanges) return true;
 
-      if (shouldSave == true) {
-        await _onSave(notesProvider);
-      }
+    final shouldSave = await showDialog<bool>(
+      context: context,
+      builder: (context) => const YesOrNoDialog(
+        title: "Save changes?",
+        dangerBtnText: "ignore",
+        successBtnText: "Save",
+      ),
+    );
+    if (shouldSave == true) return _onSave(notesProvider);
+    if (shouldSave != false) return false;
+
+    _isFinalizingEdits = true;
+    try {
+      final pendingSave = _pendingRecoveryDraftSave;
+      if (pendingSave != null) await pendingSave;
+      await NotePageRepository.discardRecoveryDraft(note.id);
+      note = await NotePageRepository.getNoteById(note.id);
+      return true;
+    } catch (e) {
+      AppErrors.showError('Could not discard the recovery draft.');
+      writeLine('Recovery draft discard failed: $e');
+      return false;
+    } finally {
+      _isFinalizingEdits = false;
     }
   }
 
   Future<void> _handleBackNavigation(NotesProvider notesProvider) async {
-    await _showSaveDialog(notesProvider);
-    if (!mounted) return;
+    if (!await _showSaveDialog(notesProvider) || !mounted) return;
     await navigateToPreviousPage(context, notesProvider);
     await SettingsRepository(Db.instance).insertOrUpdate(
       StringSettings.activeNoteIdKey,
@@ -668,11 +702,41 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
                         customStyles: _editorStyles(context),
                         expands: false,
                         scrollable: false,
+                        elementOptions: QuillEditorElementOptions(
+                          unorderedList: QuillEditorUnOrderedListElementOptions(
+                            customWidget: SizedBox(
+                              width: _listItemSize * 1.2,
+                              height: _listItemSize * 1.2,
+                              child: Center(
+                                child: Text(
+                                  '•',
+                                  style: TextStyle(
+                                    fontSize: _listItemSize,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                         embedBuilders: const [
                           SectionDividerEmbedBuilder(),
                           ExerciseEmbedBuilder(),
                           ImageEmbedBuilder(),
                         ],
+                        contextMenuBuilder: (context, rawEditorState) {
+                          final selection = controller.selection;
+                          final hasSelection =
+                              selection.isValid && !selection.isCollapsed;
+                          final items = <ContextMenuButtonItem>[
+                            ...rawEditorState.contextMenuButtonItems,
+                          ];
+                          if (hasSelection) {}
+                          return AdaptiveTextSelectionToolbar.buttonItems(
+                            buttonItems: items,
+                            anchors: rawEditorState.contextMenuAnchors,
+                          );
+                        },
                         onTapDown: (details, getPositionForOffset) {
                           _focusNode.canRequestFocus = true;
                           return false;
@@ -705,7 +769,6 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
                 controller: controller,
                 noteId: note.id,
                 shortcuts: editorShortcuts,
-                onCommentsClosed: refreshCommentHighlights,
               ),
             ),
           ],
@@ -742,9 +805,9 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
   static const double _backSaveDownShift = 18;
 
   static final _backSaveIconStyle = IconButton.styleFrom(
-    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-    minimumSize: const Size(48, 40),
+    tapTargetSize: MaterialTapTargetSize.padded,
+    padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+    minimumSize: const Size(56, 48),
   );
 
   /// Date above title when the note is visible on home with dates enabled;
@@ -771,24 +834,78 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
           children: [
             // ⋮ stays tight at the top.
             Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              IconButton(
-                tooltip: 'Timer',
-                icon: const Icon(Icons.timer_outlined),
-                onPressed: () => _showTimer(context),
+              ListenableBuilder(
+                listenable: TimerService.instance,
+                builder: (context, _) {
+                  final timer = TimerService.instance;
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (timer.running || timer.finished)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 2),
+                          child: Text(
+                            timer.formattedTime,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ],
+                              color: timer.finished
+                                  ? Theme.of(context).colorScheme.primary
+                                  : Theme.of(context).colorScheme.primary,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      IconButton(
+                        tooltip: 'Timer',
+                        style: IconButton.styleFrom(
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.all(8),
+                          minimumSize: const Size(48, 40),
+                        ),
+                        icon: Icon(
+                          Icons.timer_outlined,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSurfaceVariant
+                              .withValues(alpha: 0.8),
+                          size: 22,
+                        ),
+                        onPressed: () => _showTimer(context),
+                      ),
+                    ],
+                  );
+                },
               ),
               IconButton(
                 tooltip: 'Attachments',
-                icon: const Icon(Icons.attachment),
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.all(8),
+                  minimumSize: const Size(48, 40),
+                ),
+                icon: Icon(
+                  Icons.link,
+                  size: 22,
+                  color: Theme.of(context)
+                      .colorScheme
+                      .onSurfaceVariant
+                      .withValues(alpha: 0.8),
+                ),
                 onPressed: _showAttachments,
               ),
               PopupMenuButton<int>(
                   offset: Offset.fromDirection(3, 10),
                   padding: EdgeInsets.zero,
                   style: IconButton.styleFrom(
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    tapTargetSize: MaterialTapTargetSize.padded,
                     visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.all(4),
-                    minimumSize: const Size(32, 28),
+                    padding: const EdgeInsets.all(8),
+                    minimumSize: const Size(48, 40),
                   ),
                   icon: const Icon(Icons.more_horiz),
                   onSelected: (selected) async {
@@ -847,7 +964,16 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
                             padding: const EdgeInsets.symmetric(horizontal: 16),
                             child: Text(
                               'Edited ${DateFormat('d MMM, HH:mm').format(note.lastModified!)}',
-                              style: Theme.of(context).textTheme.bodySmall,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(
+                                    color: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.color
+                                        ?.withOpacity(_lastEditedOpacity),
+                                  ),
                             ),
                           ),
                         if (!showDateAboveTitle)
@@ -984,14 +1110,19 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
   }
 
   Widget saveButton(notesProvider) {
-    return Opacity(
-      opacity: hasUnsavedChanges ? 1 : 0,
-      child: IconButton(
-          iconSize: 30,
-          style: _backSaveIconStyle,
-          onPressed: () async => _onSave(notesProvider),
-          icon: Icon(Icons.save, color: Theme.of(context).colorScheme.primary)),
-    );
+    return IconButton(
+        iconSize: 30,
+        style: _backSaveIconStyle,
+        onPressed: () async => _onSave(notesProvider),
+        icon: Icon(
+          Icons.save,
+          color: hasUnsavedChanges
+              ? Theme.of(context).colorScheme.primary
+              : Theme.of(context)
+                  .colorScheme
+                  .onSurfaceVariant
+                  .withValues(alpha: 0.4),
+        ));
   }
 
   Widget searchNavigatorBanner() {
