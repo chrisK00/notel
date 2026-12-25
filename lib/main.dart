@@ -248,7 +248,7 @@ class _AppState extends State<App> {
   @override
   Widget build(BuildContext context) {
     final darkTheme = ThemeData.dark(useMaterial3: true).copyWith(
-      scaffoldBackgroundColor: const Color.fromARGB(255, 40, 40, 40),
+      scaffoldBackgroundColor: const Color(0xFF202124),
       textSelectionTheme: const TextSelectionThemeData(
         cursorColor: Color(0xFF9E8FD0),
         selectionColor: Color.fromARGB(80, 124, 77, 255),
