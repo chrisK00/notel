@@ -59,7 +59,11 @@ class TimerSheet extends StatelessWidget {
                   child: Wrap(
                     spacing: 8,
                     children: [
-                      for (final preset in const [(1, '1 min'), (2, '2 min'), (5, '5 min')])
+                      for (final preset in const [
+                        (1, '1 min'),
+                        (2, '2 min'),
+                        (5, '5 min')
+                      ])
                         ActionChip(
                           label: Text(preset.$2),
                           visualDensity: VisualDensity.compact,
@@ -68,53 +72,63 @@ class TimerSheet extends StatelessWidget {
                     ],
                   ),
                 ),
-
                 const SizedBox(height: 16),
 
                 // ── countdown display circle with start/pause inside ──
                 GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onTap: timer.running ? timer.pause : timer.start,
-                  child: SizedBox(
-                    width: 210,
-                    height: 210,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        if (timer.progress != null)
-                          SizedBox.expand(
-                            child: CircularProgressIndicator(
-                              value: timer.progress,
-                              strokeWidth: 6,
-                              backgroundColor: cs.surfaceContainerHighest,
-                              color: timer.finished ? cs.error : cs.primary,
-                            ),
-                          ),
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              _formatTime(timer.remainingSeconds),
-                              style: TextStyle(
-                                fontSize: 44,
-                                fontWeight: FontWeight.w200,
-                                color: timer.finished ? cs.error : cs.onSurface,
-                                letterSpacing: 2,
+                  child: Semantics(
+                    button: true,
+                    label: timer.running ? 'Pause timer' : 'Start timer',
+                    child: SizedBox(
+                      width: 210,
+                      height: 210,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          if (timer.progress != null)
+                            SizedBox.expand(
+                              child: CircularProgressIndicator(
+                                value: timer.progress,
+                                strokeWidth: 6,
+                                backgroundColor: cs.surfaceContainerHighest,
+                                color: timer.finished ? cs.error : cs.primary,
                               ),
                             ),
-                            if (timer.finished)
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
                               Text(
-                                'Klar!',
-                                style: TextStyle(color: cs.error, fontWeight: FontWeight.w600),
-                              )
-                            else
-                              Icon(
-                                timer.running ? Icons.pause_circle_outline : Icons.play_circle_outline,
-                                size: 32,
-                                color: cs.primary,
+                                _formatTime(timer.remainingSeconds),
+                                style: TextStyle(
+                                  fontSize: 44,
+                                  fontWeight: FontWeight.w200,
+                                  color:
+                                      timer.finished ? cs.error : cs.onSurface,
+                                  letterSpacing: 2,
+                                ),
                               ),
-                          ],
-                        ),
-                      ],
+                              if (timer.finished)
+                                Text(
+                                  'Klar!',
+                                  style: TextStyle(
+                                    color: cs.error,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                )
+                              else
+                                Icon(
+                                  timer.running
+                                      ? Icons.pause_circle_outline
+                                      : Icons.play_circle_outline,
+                                  size: 32,
+                                  color: cs.primary,
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -181,18 +195,25 @@ class _SetTimeRow extends StatelessWidget {
         _Stepper(
           label: 'min',
           value: minutes,
-          onDecrement: minutes > 0 ? () => onChanged(minutes - 1, seconds) : null,
-          onIncrement: minutes < 999 ? () => onChanged(minutes + 1, seconds) : null,
+          onDecrement:
+              minutes > 0 ? () => onChanged(minutes - 1, seconds) : null,
+          onIncrement:
+              minutes < 999 ? () => onChanged(minutes + 1, seconds) : null,
           onTapValue: () => _editMinutes(context),
         ),
         const SizedBox(width: 8),
-        Text(':', style: TextStyle(fontSize: 24, color: Theme.of(context).colorScheme.onSurface)),
+        Text(':',
+            style: TextStyle(
+                fontSize: 24, color: Theme.of(context).colorScheme.onSurface)),
         const SizedBox(width: 8),
         _Stepper(
           label: 'sek',
           value: seconds,
-          onDecrement: seconds > 0 ? () => onChanged(minutes, seconds - 5 < 0 ? 0 : seconds - 5) : null,
-          onIncrement: seconds < 55 ? () => onChanged(minutes, seconds + 5) : null,
+          onDecrement: seconds > 0
+              ? () => onChanged(minutes, seconds - 5 < 0 ? 0 : seconds - 5)
+              : null,
+          onIncrement:
+              seconds < 55 ? () => onChanged(minutes, seconds + 5) : null,
         ),
       ],
     );
@@ -214,7 +235,8 @@ class _MinutesDialogState extends State<_MinutesDialog> {
   @override
   void initState() {
     super.initState();
-    _ctrl = TextEditingController(text: widget.initial == 0 ? '' : widget.initial.toString());
+    _ctrl = TextEditingController(
+        text: widget.initial == 0 ? '' : widget.initial.toString());
   }
 
   @override
@@ -271,6 +293,7 @@ class _Stepper extends StatelessWidget {
   final int value;
   final VoidCallback? onDecrement;
   final VoidCallback? onIncrement;
+
   /// Optional callback when the user taps the value display (e.g. to enter an exact number).
   final VoidCallback? onTapValue;
 
@@ -293,7 +316,7 @@ class _Stepper extends StatelessWidget {
               icon: const Icon(Icons.remove, size: 18),
             ),
             SizedBox(
-              width: 40,
+              width: onTapValue == null ? 40 : 56,
               child: onTapValue != null
                   ? Tooltip(
                       message: 'Ange exakt antal',

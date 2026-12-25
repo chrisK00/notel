@@ -44,12 +44,15 @@ class StringSettings {
   static const autoBackupLastDateKey = "autoBackupLastDate";
   static const timeShortcutKey = "timeShortcutKey";
   static const editorShortcutsKey = "editorShortcutsKey";
+  static const editorFontSizeKey = "editorFontSize";
+  static const editorRowSpacingKey = "editorRowSpacing";
   static const previewFontSizeKey = "previewFontSize";
   static const previewTitleFontSizeKey = "previewTitleFontSize";
   static const lastEditedOpacityKey = "lastEditedOpacity";
   static const listItemSizeKey = "listItemSize";
   static const themeModeKey = "themeMode";
   static const activeNoteIdKey = "activeNoteId";
+  static const recentNoteIdKey = "recentNoteId";
   static String categoryHiddenDefaultKey(int categoryId) =>
       'categoryHiddenDefault:$categoryId';
 

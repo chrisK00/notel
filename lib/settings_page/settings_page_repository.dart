@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:notel/console.dart';
 import 'package:notel/infrastructure/db.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -16,13 +18,18 @@ class SettingsPageRepository {
   }
 
   /// Collects all image paths referenced in note JSON blobs,
-  /// base64-encodes their files, and returns a map of path → base64 string.
-  /// Files that cannot be read are silently skipped.
+  /// stores a backup-sized copy as base64, and returns path → base64 data.
+  /// Files that cannot be read are logged and omitted.
   static Future<Map<String, String>> _collectImages(
       List<Map<String, Object?>> notes) async {
     final result = <String, String>{};
+    final tempDir = Directory.systemTemp;
+    var imageIndex = 0;
     for (final note in notes) {
-      final text = note['display_text'] as String? ?? '';
+      // SQLite rows use the `text` column name; retain the alternate key for
+      // compatibility with callers that already supply display_text maps.
+      final text =
+          note['text'] as String? ?? note['display_text'] as String? ?? '';
       if (text.isEmpty) continue;
       try {
         final ops = jsonDecode(text);
@@ -38,17 +45,81 @@ class SettingsPageRepository {
               }
               final clean = path.replaceFirst('file://', '');
               try {
-                final bytes = await File(clean).readAsBytes();
+                final bytes = await _prepareImageForBackup(
+                  clean,
+                  tempDir,
+                  imageIndex++,
+                );
                 result[path] = base64Encode(bytes);
-              } catch (_) {
-                // file missing / unreadable — skip
+              } on FileSystemException catch (error, stackTrace) {
+                writeLine(
+                    'Could not read image for backup: $path\n$error\n$stackTrace');
               }
             }
           }
         }
-      } catch (_) {}
+      } on FormatException catch (error, stackTrace) {
+        writeLine(
+            'Could not parse note image references for backup: ${note['id']}\n$error\n$stackTrace');
+      }
     }
     return result;
+  }
+
+  static Future<List<int>> _prepareImageForBackup(
+    String imagePath,
+    Directory tempDir,
+    int imageIndex,
+  ) async {
+    final sourceFile = File(imagePath);
+    final originalBytes = await sourceFile.readAsBytes();
+    final extension = p.extension(imagePath).toLowerCase();
+    final format = switch (extension) {
+      '.jpg' || '.jpeg' => CompressFormat.jpeg,
+      '.png' => CompressFormat.png,
+      _ => null,
+    };
+    if (format == null) return originalBytes;
+
+    final outputExtension = format == CompressFormat.jpeg ? '.jpg' : '.png';
+    final outputFile = File(p.join(
+      tempDir.path,
+      'notel_backup_${DateTime.now().microsecondsSinceEpoch}_$imageIndex$outputExtension',
+    ));
+
+    try {
+      final compressedFile = await FlutterImageCompress.compressAndGetFile(
+        imagePath,
+        outputFile.path,
+        quality: 70,
+        minWidth: 1600,
+        minHeight: 1600,
+        format: format,
+      );
+      if (compressedFile == null) {
+        writeLine('Backup image compression returned no file: $imagePath');
+        return originalBytes;
+      }
+
+      final compressedBytes = await compressedFile.readAsBytes();
+      return compressedBytes.length < originalBytes.length
+          ? compressedBytes
+          : originalBytes;
+    } on UnimplementedError catch (error) {
+      writeLine('Backup image compression unavailable; using original: $error');
+      return originalBytes;
+    } on Exception catch (error, stackTrace) {
+      writeLine(
+          'Backup image compression failed; using original: $error\n$stackTrace');
+      return originalBytes;
+    } finally {
+      try {
+        if (await outputFile.exists()) await outputFile.delete();
+      } on FileSystemException catch (error, stackTrace) {
+        writeLine(
+            'Could not remove temporary backup image: $outputFile\n$error\n$stackTrace');
+      }
+    }
   }
 
   static Future<Map<String, Object?>> createBackupPayload() async {
@@ -56,7 +127,7 @@ class SettingsPageRepository {
     final categories = await getCategories();
     final images = await _collectImages(notes);
     return {
-      'version': 2,
+      'version': 3,
       'exportedAt': DateTime.now().toIso8601String(),
       'notes': notes,
       'categories': categories,
@@ -79,16 +150,18 @@ class SettingsPageRepository {
       }
 
       // Restore images before notes so the paths exist when notes are written.
+      Map<String, String> restoredImagePaths = {};
       if (decoded['images'] is Map) {
-        await _restoreImages(Map<String, String>.from(
-            (decoded['images'] as Map).map(
-                (k, v) => MapEntry(k.toString(), v.toString()))));
+        restoredImagePaths = await _restoreImages(Map<String, String>.from(
+            (decoded['images'] as Map)
+                .map((k, v) => MapEntry(k.toString(), v.toString()))));
       }
 
       if (decoded['notes'] is List) {
         final notesJson = (decoded['notes'] as List)
             .map<Map<String, Object?>>((e) => Map<String, Object?>.from(e))
             .toList();
+        _rewriteRestoredImagePaths(notesJson, restoredImagePaths);
         await insertNotes(notesJson);
       }
     }
@@ -96,22 +169,54 @@ class SettingsPageRepository {
 
   /// Writes base64-encoded images back to app storage.
   /// Existing files at the same path are overwritten.
-  static Future<void> _restoreImages(Map<String, String> images) async {
-    if (images.isEmpty) return;
+  static Future<Map<String, String>> _restoreImages(
+      Map<String, String> images) async {
+    if (images.isEmpty) return {};
     final docsDir = await getApplicationDocumentsDirectory();
     final imagesDir = Directory(p.join(docsDir.path, 'note_images'));
     await imagesDir.create(recursive: true);
+    final restoredPaths = <String, String>{};
 
+    var restoreIndex = 0;
     for (final entry in images.entries) {
       try {
         final originalPath = entry.key.replaceFirst('file://', '');
-        final fileName = p.basename(originalPath);
+        // Distinct source paths may share a basename; keep restored files unique.
+        final fileName = '${restoreIndex++}_${p.basename(originalPath)}';
         // Restore to the same relative location inside note_images/.
         final destPath = p.join(imagesDir.path, fileName);
         final bytes = base64Decode(entry.value);
         await File(destPath).writeAsBytes(bytes, flush: true);
+        restoredPaths[entry.key] = destPath;
       } catch (_) {
         // Skip individual failures — don't abort the whole restore.
+      }
+    }
+    return restoredPaths;
+  }
+
+  static void _rewriteRestoredImagePaths(
+    List<Map<String, Object?>> notes,
+    Map<String, String> restoredPaths,
+  ) {
+    if (restoredPaths.isEmpty) return;
+    for (final note in notes) {
+      final text = note['text'];
+      if (text is! String || text.isEmpty) continue;
+      try {
+        final ops = jsonDecode(text);
+        if (ops is! List) continue;
+        for (final op in ops) {
+          if (op is! Map || op['insert'] is! Map) continue;
+          final insert = op['insert'] as Map;
+          final path = insert['image'];
+          if (path is String && restoredPaths.containsKey(path)) {
+            insert['image'] = restoredPaths[path];
+          }
+        }
+        note['text'] = jsonEncode(ops);
+      } catch (_) {
+        // Leave malformed or legacy note content untouched.
       }
     }
   }

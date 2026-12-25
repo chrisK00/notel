@@ -53,6 +53,8 @@ class _SettingsPageState extends State<SettingsPage> {
   double _previewFontSize = 14;
   double _previewTitleFontSize = 17;
   double _lastEditedOpacity = .85;
+  double _editorFontSize = 16;
+  double _editorRowSpacing = 1;
   double _listItemSize = 18;
   bool _autoBackupEnabled = false;
   String _autoBackupDirectory = "";
@@ -124,6 +126,14 @@ class _SettingsPageState extends State<SettingsPage> {
       StringSettings.editorShortcutsKey,
       StringSettings.fromMap,
     );
+    final editorFontSize = await _settingsRepository.getOrNull(
+      StringSettings.editorFontSizeKey,
+      StringSettings.fromMap,
+    );
+    final editorRowSpacing = await _settingsRepository.getOrNull(
+      StringSettings.editorRowSpacingKey,
+      StringSettings.fromMap,
+    );
 
     if (!mounted) return;
     setState(() {
@@ -145,6 +155,10 @@ class _SettingsPageState extends State<SettingsPage> {
       _timeShortcut = timeShortcut?.value ?? "..";
       _editorShortcuts =
           EditorShortcut.decodeList(editorShortcuts?.value ?? '');
+      _editorFontSize =
+          (double.tryParse(editorFontSize?.value ?? '') ?? 16).clamp(12, 30);
+      _editorRowSpacing =
+          (double.tryParse(editorRowSpacing?.value ?? '') ?? 1).clamp(0, 12);
     });
   }
 
@@ -247,6 +261,29 @@ class _SettingsPageState extends State<SettingsPage> {
                   subtitle: const Text('Start editing as soon as a note opens'),
                   value: _autoEditExistingNotesSettings.value,
                   onChanged: toggleAutoEditExistingNotes,
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  title: Text(
+                      'Default editor text (${_editorFontSize.round()}px)'),
+                  subtitle: Slider(
+                    value: _editorFontSize,
+                    min: 12,
+                    max: 30,
+                    divisions: 18,
+                    onChanged: _setEditorFontSize,
+                  ),
+                ),
+                ListTile(
+                  title: Text(
+                      'Space between rows (${_editorRowSpacing.round()}px)'),
+                  subtitle: Slider(
+                    value: _editorRowSpacing,
+                    min: 0,
+                    max: 12,
+                    divisions: 12,
+                    onChanged: _setEditorRowSpacing,
+                  ),
                 ),
                 const Divider(height: 1),
                 ListTile(
@@ -897,6 +934,28 @@ class _SettingsPageState extends State<SettingsPage> {
                 .toMap());
   }
 
+  Future<void> _setEditorFontSize(double value) async {
+    setState(() => _editorFontSize = value);
+    await _settingsRepository.insertOrUpdate(
+      StringSettings.editorFontSizeKey,
+      () => StringSettings(
+        StringSettings.editorFontSizeKey,
+        value.toString(),
+      ).toMap(),
+    );
+  }
+
+  Future<void> _setEditorRowSpacing(double value) async {
+    setState(() => _editorRowSpacing = value);
+    await _settingsRepository.insertOrUpdate(
+      StringSettings.editorRowSpacingKey,
+      () => StringSettings(
+        StringSettings.editorRowSpacingKey,
+        value.toString(),
+      ).toMap(),
+    );
+  }
+
   Future<void> _setPreviewTitleFontSize(double value) async {
     setState(() => _previewTitleFontSize = value);
     await _settingsRepository.insertOrUpdate(
@@ -920,9 +979,8 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _listItemSize = value);
     await _settingsRepository.insertOrUpdate(
       StringSettings.listItemSizeKey,
-      () =>
-          StringSettings(StringSettings.listItemSizeKey, value.toString())
-              .toMap(),
+      () => StringSettings(StringSettings.listItemSizeKey, value.toString())
+          .toMap(),
     );
   }
 
@@ -932,7 +990,7 @@ class _SettingsPageState extends State<SettingsPage> {
       if (encryptionKey == null || encryptionKey.isEmpty) return;
 
       final backupPayload = await SettingsPageRepository.createBackupPayload();
-      final encrypted = await SimpleEncryptor.encodeAsync(
+      final encrypted = await SimpleEncryptor.encodeBackupAsync(
           jsonEncode(backupPayload), encryptionKey);
 
       final targetDir = await getTemporaryDirectory();
@@ -941,7 +999,7 @@ class _SettingsPageState extends State<SettingsPage> {
       final filePath = '${targetDir.path}/$fileName';
 
       final file = File(filePath);
-      await file.writeAsString(encrypted);
+      await file.writeAsBytes(encrypted);
 
       final result = await Share.shareXFiles(
         [XFile(file.path)],
@@ -977,10 +1035,10 @@ class _SettingsPageState extends State<SettingsPage> {
       if (encryptionKey == null || encryptionKey.isEmpty) return;
 
       final file = File(result.files.single.path!);
-      final fileContent = await file.readAsString();
+      final fileContent = await file.readAsBytes();
 
       final decryptedJson =
-          await SimpleEncryptor.decryptAsync(fileContent, encryptionKey);
+          await SimpleEncryptor.decodeBackupAsync(fileContent, encryptionKey);
       final dynamic decoded = jsonDecode(decryptedJson);
 
       await SettingsPageRepository.restoreBackupPayload(decoded);

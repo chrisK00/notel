@@ -13,25 +13,37 @@ class YesOrNoDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SimpleDialog(
+    final colors = Theme.of(context).colorScheme;
+    final isDestructive = dangerBtnText.toLowerCase().contains('delete');
+    final successIsCancel = successBtnText.toLowerCase() == 'cancel';
+    return AlertDialog(
       title: Text(title),
-      children: [
-        Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-          Container(
-            color: const Color.fromARGB(255, 231, 104, 93),
-            child: SimpleDialogOption(
-              child: Text(dangerBtnText),
-              onPressed: () => Navigator.pop(context, false),
-            ),
-          ),
-          Container(
-            color: Theme.of(context).colorScheme.primary.withGreen(120),
-            child: SimpleDialogOption(
-              child: Text(successBtnText),
-              onPressed: () => Navigator.pop(context, true),
-            ),
+      actions: [
+        if (successIsCancel)
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(successBtnText),
           )
-        ])
+        else
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(successBtnText),
+          ),
+        if (isDestructive)
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: colors.error,
+              foregroundColor: colors.onError,
+            ),
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(dangerBtnText),
+          )
+        else
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: colors.error),
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(dangerBtnText),
+          ),
       ],
     );
   }

@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'infrastructure/db.dart';
+import 'infrastructure/note.dart';
 import 'home_page/home_page.dart';
 import 'activity_log/activity_calendar_page.dart';
 import 'notes_provider.dart';
@@ -15,6 +16,8 @@ import 'settings_page/settings_page.dart';
 import 'infrastructure/settings_repository.dart';
 
 import 'home_page/category_drawer.dart';
+import 'note_page/edit_page.dart';
+import 'note_page/note_page_repository.dart';
 
 /// Global key so DB errors can show snackbars without needing a BuildContext.
 final scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
@@ -30,11 +33,39 @@ class AppErrors {
         action: SnackBarAction(
           label: 'Dismiss',
           textColor: Colors.white,
-          onPressed: () => scaffoldMessengerKey.currentState?.hideCurrentSnackBar(),
+          onPressed: () =>
+              scaffoldMessengerKey.currentState?.hideCurrentSnackBar(),
         ),
       ),
     );
   }
+}
+
+class RecoveryDraftDialog extends StatelessWidget {
+  const RecoveryDraftDialog({super.key});
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: const Text('Recover unsaved edits?'),
+          content: const Text(
+            'A recovery draft was saved when the app went to the background.',
+          ),
+          actions: [
+            TextButton(
+              key: const ValueKey('discard-recovery-draft'),
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Discard draft'),
+            ),
+            FilledButton(
+              key: const ValueKey('restore-recovery-draft'),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Restore edits'),
+            ),
+          ],
+        ),
+      );
 }
 
 void main() {
@@ -71,7 +102,8 @@ void main() {
       return true;
     };
 
-    runApp(ChangeNotifierProvider(create: (context) => NotesProvider(), child: const App()));
+    runApp(ChangeNotifierProvider(
+        create: (context) => NotesProvider(), child: const App()));
   }, (error, stack) {
     log(
       'Uncaught zone error',
@@ -105,6 +137,73 @@ class _AppState extends State<App> {
       },
     );
     _loadAppTheme();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _restoreActiveNote());
+  }
+
+  Future<void> _restoreActiveNote() async {
+    final setting = await SettingsRepository(Db.instance).getOrNull(
+      StringSettings.activeNoteIdKey,
+      StringSettings.fromMap,
+    );
+    final noteId = int.tryParse(setting?.value ?? '');
+    if (noteId == null || !mounted) return;
+    late final Note savedNote;
+    try {
+      savedNote = await NotePageRepository.getNoteById(noteId);
+    } on StateError {
+      return;
+    }
+    NoteRecoveryDraft? recoveryDraft;
+    try {
+      recoveryDraft = await NotePageRepository.getRecoveryDraft(noteId);
+    } catch (error, stackTrace) {
+      log(
+        'Could not read note recovery draft',
+        error: error,
+        stackTrace: stackTrace,
+        name: 'notel.recovery',
+      );
+      AppErrors.showError(
+        'Could not read the recovery draft. Opening the saved note.',
+      );
+    }
+
+    if (!mounted) return;
+    if (recoveryDraft != null) {
+      final rootContext = navigatorKey.currentContext;
+      if (rootContext == null || !rootContext.mounted) return;
+      final shouldRestore = await showDialog<bool>(
+        context: rootContext,
+        barrierDismissible: false,
+        builder: (_) => const RecoveryDraftDialog(),
+      );
+      if (!mounted || shouldRestore == null) return;
+      if (!shouldRestore) {
+        try {
+          await NotePageRepository.discardRecoveryDraft(noteId);
+          recoveryDraft = null;
+        } catch (error, stackTrace) {
+          log(
+            'Could not discard note recovery draft',
+            error: error,
+            stackTrace: stackTrace,
+            name: 'notel.recovery',
+          );
+          AppErrors.showError('Could not discard the recovery draft.');
+          return;
+        }
+      }
+    }
+    if (!mounted || navigatorKey.currentState == null) return;
+    await navigatorKey.currentState!.push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => EditPage(
+          noteId: noteId,
+          initialNote: savedNote,
+          recoveryDraft: recoveryDraft,
+        ),
+      ),
+    );
   }
 
   Future<void> _loadAppTheme() async {
@@ -149,7 +248,7 @@ class _AppState extends State<App> {
   @override
   Widget build(BuildContext context) {
     final darkTheme = ThemeData.dark(useMaterial3: true).copyWith(
-      scaffoldBackgroundColor: const Color.fromARGB(255, 40, 40, 40),
+      scaffoldBackgroundColor: const Color(0xFF202124),
       textSelectionTheme: const TextSelectionThemeData(
         cursorColor: Color(0xFF9E8FD0),
         selectionColor: Color.fromARGB(80, 124, 77, 255),
@@ -222,7 +321,8 @@ class _AppState extends State<App> {
             // UniqueKey forces a new HomePage State so search clears, list
             // reloads, and scroll resets (same-type swap would reuse State).
             setState(() {
-              Provider.of<NotesProvider>(context, listen: false).clearSelectedCategory();
+              Provider.of<NotesProvider>(context, listen: false)
+                  .clearSelectedCategory();
               currentPage = HomePage(key: UniqueKey());
               currentPageIndex = 0;
             });
@@ -257,7 +357,8 @@ class _AppState extends State<App> {
       },
       items: const [
         BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
-        BottomNavigationBarItem(icon: Icon(Icons.folder_outlined), label: 'Categories'),
+        BottomNavigationBarItem(
+            icon: Icon(Icons.folder_outlined), label: 'Categories'),
         BottomNavigationBarItem(
             icon: Icon(Icons.calendar_month_outlined), label: 'Calendar'),
         BottomNavigationBarItem(icon: Icon(Icons.settings), label: 'Settings'),

@@ -16,6 +16,7 @@ class NotesProvider extends ChangeNotifier {
   bool _hasMore = true;
   bool _isLoadingMore = false;
   NoteSort _sort = NoteSort.created;
+  bool _sortDescending = true;
 
   UnmodifiableListView<Note> get notes => UnmodifiableListView(_notes);
   UnmodifiableListView<Category> get categories =>
@@ -24,6 +25,7 @@ class NotesProvider extends ChangeNotifier {
   bool get hasMore => _hasMore;
   bool get isLoadingMore => _isLoadingMore;
   NoteSort get sort => _sort;
+  bool get sortDescending => _sortDescending;
 
   void init(Iterable<Note> notes) {
     final noteList = notes.toList();
@@ -53,12 +55,16 @@ class NotesProvider extends ChangeNotifier {
   Future<void> setSelectedCategory(Category? category) async {
     _selectedCategory = category;
     final key = 'noteSort:${category?.id ?? 'all'}';
+    final directionKey = 'noteSortDescending:${category?.id ?? 'all'}';
     final saved = await SettingsRepository(Db.instance)
         .getOrNull(key, StringSettings.fromMap);
+    final savedDirection = await SettingsRepository(Db.instance)
+        .getOrNull(directionKey, StringSettings.fromMap);
     _sort = NoteSort.values.firstWhere((s) => s.name == saved?.value,
         orElse: () => NoteSort.created);
+    _sortDescending = savedDirection?.value != 'false';
     final loadedNotes = await HomePageRepository.loadNotes(
-        categoryId: category?.id, sort: _sort);
+        categoryId: category?.id, sort: _sort, descending: _sortDescending);
     init(loadedNotes);
   }
 
@@ -66,21 +72,34 @@ class NotesProvider extends ChangeNotifier {
     if (_selectedCategory == null) return;
     _selectedCategory = null;
     _sort = NoteSort.created;
-    final loadedNotes =
-        await HomePageRepository.loadNotes(sort: NoteSort.created);
+    _sortDescending = true;
+    final loadedNotes = await HomePageRepository.loadNotes(
+        sort: NoteSort.created, descending: true);
     init(loadedNotes);
   }
 
   Future<void> setSort(NoteSort sort) async {
-    _sort = sort;
+    if (_sort == sort) {
+      _sortDescending = !_sortDescending;
+    } else {
+      _sort = sort;
+      _sortDescending = true;
+    }
     await SettingsRepository(Db.instance).insertOrUpdate(
       'noteSort:${_selectedCategory?.id ?? 'all'}',
       () => StringSettings(
               'noteSort:${_selectedCategory?.id ?? 'all'}', sort.name)
           .toMap(),
     );
+    final directionKey = 'noteSortDescending:${_selectedCategory?.id ?? 'all'}';
+    await SettingsRepository(Db.instance).insertOrUpdate(
+      directionKey,
+      () => StringSettings(directionKey, _sortDescending.toString()).toMap(),
+    );
     final loadedNotes = await HomePageRepository.loadNotes(
-        categoryId: _selectedCategory?.id, sort: sort);
+        categoryId: _selectedCategory?.id,
+        sort: _sort,
+        descending: _sortDescending);
     init(loadedNotes);
   }
 
@@ -92,7 +111,7 @@ class NotesProvider extends ChangeNotifier {
     await SettingsRepository(Db.instance).insertOrUpdate(
         key, () => StringSettings(key, (!shown).toString()).toMap());
     init(await HomePageRepository.loadNotes(
-        categoryId: category.id, sort: _sort));
+        categoryId: category.id, sort: _sort, descending: _sortDescending));
   }
 
   Future<Category?> createCategory(String name,
@@ -189,6 +208,7 @@ class NotesProvider extends ChangeNotifier {
       if (_selectedCategory != null && _selectedCategory!.id == id) {
         _selectedCategory = null;
         _sort = NoteSort.created;
+        _sortDescending = true;
       }
       await loadCategories();
       final loadedNotes = await HomePageRepository.loadNotes(
@@ -210,6 +230,7 @@ class NotesProvider extends ChangeNotifier {
         offset: _notes.length,
         categoryId: _selectedCategory?.id,
         sort: _sort,
+        descending: _sortDescending,
       ))
           .toList();
       _notes.addAll(nextPage);
@@ -245,6 +266,7 @@ class NotesProvider extends ChangeNotifier {
       _notes[index].title = note.title;
       _notes[index].lastModified = note.lastModified;
       _notes[index].categoryId = note.categoryId;
+      _notes[index].firstImagePath = note.firstImagePath;
     } else if (_selectedCategory == null ||
         note.categoryId == _selectedCategory!.id) {
       _notes.add(note);
@@ -294,23 +316,26 @@ class NotesProvider extends ChangeNotifier {
         final nameComp = (a.title ?? '')
             .toLowerCase()
             .compareTo((b.title ?? '').toLowerCase());
-        if (nameComp != 0) return nameComp;
-        return b.id.compareTo(a.id);
+        if (nameComp != 0) return _sortDescending ? -nameComp : nameComp;
+        return _sortDescending ? b.id.compareTo(a.id) : a.id.compareTo(b.id);
       } else if (_sort == NoteSort.modified) {
         final aModified = a.lastModified;
         final bModified = b.lastModified;
         if (aModified != null || bModified != null) {
           if (aModified == null) return 1;
           if (bModified == null) return -1;
-          final modifiedComp = bModified.compareTo(aModified);
-          if (modifiedComp != 0) return modifiedComp;
-          return b.id.compareTo(a.id);
+          final modifiedComp = aModified.compareTo(bModified);
+          final orderedModifiedComp =
+              _sortDescending ? -modifiedComp : modifiedComp;
+          if (orderedModifiedComp != 0) return orderedModifiedComp;
+          return _sortDescending ? b.id.compareTo(a.id) : a.id.compareTo(b.id);
         }
-        return b.id.compareTo(a.id);
+        return _sortDescending ? b.id.compareTo(a.id) : a.id.compareTo(b.id);
       }
-      final dateComp = b.date.compareTo(a.date);
-      if (dateComp != 0) return dateComp;
-      return b.id.compareTo(a.id);
+      final dateComp = a.date.compareTo(b.date);
+      final orderedDateComp = _sortDescending ? -dateComp : dateComp;
+      if (orderedDateComp != 0) return orderedDateComp;
+      return _sortDescending ? b.id.compareTo(a.id) : a.id.compareTo(b.id);
     });
   }
 }

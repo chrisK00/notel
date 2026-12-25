@@ -9,6 +9,7 @@ import 'package:notel/home_page/category_drawer.dart';
 import 'package:notel/infrastructure/auto_backup_service.dart';
 import 'package:notel/infrastructure/category_icons.dart';
 import 'package:notel/infrastructure/db.dart';
+import 'package:notel/infrastructure/note_preview.dart';
 import 'package:notel/infrastructure/settings_repository.dart';
 import 'package:notel/note_page/new_note_page.dart';
 import 'package:notel/note_page/note_page_repository.dart';
@@ -65,7 +66,8 @@ class _HomePageState extends State<HomePage> {
         categoryId: provider.selectedCategory?.id,
         sort: provider.selectedCategory == null
             ? NoteSort.created
-            : provider.sort);
+            : provider.sort,
+        descending: provider.sortDescending);
     if (!mounted) return;
     provider.init(loadedNotes);
   }
@@ -90,9 +92,10 @@ class _HomePageState extends State<HomePage> {
       if (shortMonth != null) _shortMonthOnHomeSettings = shortMonth;
       _previewFontSize = double.tryParse(previewSize?.value ?? '') ?? 14;
       _previewTitleFontSize = double.tryParse(titleSize?.value ?? '') ?? 17;
-      _lastEditedOpacity = (double.tryParse(lastEditedOpacity?.value ?? '') ?? .85)
-          .clamp(0.0, 1.0)
-          .toDouble();
+      _lastEditedOpacity =
+          (double.tryParse(lastEditedOpacity?.value ?? '') ?? .85)
+              .clamp(0.0, 1.0)
+              .toDouble();
     });
   }
 
@@ -519,17 +522,23 @@ class _HomePageState extends State<HomePage> {
                 _categoryMenuHeader(context, 'Sort options'),
                 _categoryMenuItem(
                   value: 11,
-                  text: 'Created',
+                  text: provider.sort == NoteSort.created
+                      ? 'Created ${provider.sortDescending ? '↓' : '↑'}'
+                      : 'Created',
                   checked: provider.sort == NoteSort.created,
                 ),
                 _categoryMenuItem(
                   value: 12,
-                  text: 'Name',
+                  text: provider.sort == NoteSort.name
+                      ? 'Name ${provider.sortDescending ? '↓' : '↑'}'
+                      : 'Name',
                   checked: provider.sort == NoteSort.name,
                 ),
                 _categoryMenuItem(
                   value: 13,
-                  text: 'Last modified',
+                  text: provider.sort == NoteSort.modified
+                      ? 'Last modified ${provider.sortDescending ? '↓' : '↑'}'
+                      : 'Last modified',
                   checked: provider.sort == NoteSort.modified,
                 ),
                 const PopupMenuDivider(height: 1),
@@ -792,7 +801,8 @@ class _HomePageState extends State<HomePage> {
         categoryId: provider.selectedCategory?.id,
         sort: provider.selectedCategory == null
             ? NoteSort.created
-            : provider.sort);
+            : provider.sort,
+        descending: provider.sortDescending);
     if (requestId != _searchRequestId) return;
     provider.init(loadedNotes);
     setState(() {
@@ -816,7 +826,8 @@ class _HomePageState extends State<HomePage> {
           categoryId: provider.selectedCategory?.id,
           sort: provider.selectedCategory == null
               ? NoteSort.created
-              : provider.sort);
+              : provider.sort,
+          descending: provider.sortDescending);
       if (requestId != _searchRequestId ||
           _searchTextController.text.trim() != trimmedValue) return;
       if (mounted) setState(() => _activeQuery = query);
@@ -1041,31 +1052,6 @@ class _HomePageState extends State<HomePage> {
     return content.trim();
   }
 
-  /// Extracts plain text from Quill delta JSON, filtering out image embeds.
-  String _extractPreviewText(String content) {
-    try {
-      final decoded = jsonDecode(content);
-      if (decoded is List) {
-        final strings = <String>[];
-        for (final op in decoded) {
-          if (op is Map) {
-            final insert = op['insert'];
-            if (insert is String) {
-              strings.add(insert);
-            }
-            // Skip Map inserts (images, dividers, exercises, etc.)
-          }
-        }
-        return strings.join();
-      }
-    } on FormatException {
-      // content is a pre-extracted SQL preview string — strip any serialised
-      // embed tokens (e.g. {"image":"..."}) that the SQL included.
-      return content.replaceAll(RegExp(r'\{"[^"]+":"[^"]*"\}'), '');
-    }
-    return content;
-  }
-
   void _showNoteDetails(NotesProvider provider, Note note) {
     final category = provider.categories
         .where((category) => category.id == note.categoryId)
@@ -1108,8 +1094,7 @@ class _HomePageState extends State<HomePage> {
     writeLine("Title ${n.title}");
 
     // When dates are hidden, show the first image from the note in that slot.
-    final imagePath =
-        categoryWithoutNoteDate ? n.firstImagePath : null;
+    final imagePath = categoryWithoutNoteDate ? n.firstImagePath : null;
 
     final row = ConstrainedBox(
       constraints: BoxConstraints(minHeight: categoryWithoutNoteDate ? 77 : 72),
@@ -1185,7 +1170,7 @@ class _HomePageState extends State<HomePage> {
                             ? _highlightedText(
                                 _hideNoteTextSettings.value
                                     ? ''
-                                    : _extractPreviewText(n.displayText),
+                                    : extractNotePreviewText(n.displayText),
                                 _activeQuery,
                                 overflow: TextOverflow.ellipsis,
                                 maxLines: 2,
@@ -1302,8 +1287,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget addNoteButton(
-      BuildContext context, NotesProvider provider) {
+  Widget addNoteButton(BuildContext context, NotesProvider provider) {
     return GestureDetector(
       onLongPress: () => _showCreateNoteMenu(context, provider),
       child: FloatingActionButton(
@@ -1462,7 +1446,7 @@ class _HomePageState extends State<HomePage> {
                   final t = templates[index];
                   final label = t.title?.trim().isNotEmpty == true
                       ? t.title!
-                      : _extractPreviewText(t.displayText);
+                      : extractNotePreviewText(t.displayText);
                   return ListTile(
                     leading: const Icon(Icons.description_outlined),
                     title: Text(

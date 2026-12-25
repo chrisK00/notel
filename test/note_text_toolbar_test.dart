@@ -154,6 +154,50 @@ void main() {
     controller.dispose();
   });
 
+  testWidgets('more options clears all formatting from selected text',
+      (tester) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = QuillController(
+      document: Document.fromJson([
+        {
+          'insert': 'word',
+          'attributes': {
+            'bold': true,
+            'code': true,
+            'color': '#F44336',
+            'size': 'large',
+          },
+        },
+        {'insert': '\n'},
+      ]),
+      selection: const TextSelection(baseOffset: 0, extentOffset: 4),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home:
+            Scaffold(body: NoteTextToolbar(controller: controller, noteId: 1)),
+      ),
+    );
+    await tester.tap(find.byTooltip('More options'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Clear formatting'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('clear-formatting')));
+    await tester.pumpAndSettle();
+
+    final attrs =
+        controller.document.toDelta().toJson().first['attributes'] as Map?;
+    expect(attrs, isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    controller.dispose();
+  });
+
   testWidgets('long-press bullet applies numbered list', (tester) async {
     tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1;

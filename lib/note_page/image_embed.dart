@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_quill/quill_delta.dart';
+import 'package:notel/console.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -15,45 +16,52 @@ import 'package:path_provider/path_provider.dart';
 // ---------------------------------------------------------------------------
 
 Future<String?> copyImageToAppStorage(String sourcePath) async {
-  try {
-    final docsDir = await getApplicationDocumentsDirectory();
-    final imagesDir = Directory(p.join(docsDir.path, 'note_images'));
-    await imagesDir.create(recursive: true);
+  final docsDir = await getApplicationDocumentsDirectory();
+  final imagesDir = Directory(p.join(docsDir.path, 'note_images'));
+  await imagesDir.create(recursive: true);
 
-    // Save as compressed .jpg
-    final fileName = '${DateTime.now().millisecondsSinceEpoch}.jpg';
-    final dest = p.join(imagesDir.path, fileName);
+  final sourceExtension = p.extension(sourcePath);
+  final extension = sourceExtension.toLowerCase();
+  final format = switch (extension) {
+    '.jpg' || '.jpeg' => CompressFormat.jpeg,
+    '.png' => CompressFormat.png,
+    _ => null,
+  };
+  final outputExtension = switch (format) {
+    CompressFormat.jpeg => '.jpg',
+    CompressFormat.png => '.png',
+    _ => sourceExtension,
+  };
+  final dest = p.join(
+    imagesDir.path,
+    '${DateTime.now().millisecondsSinceEpoch}$outputExtension',
+  );
 
-    // Compress to 80% quality and max 1920x1080 resolution
-    final compressedFile = await FlutterImageCompress.compressAndGetFile(
-      sourcePath,
-      dest,
-      quality: 80,
-      minWidth: 1920,
-      minHeight: 1080,
-      format: CompressFormat.jpeg,
-    );
-
-    if (compressedFile != null) {
-      return compressedFile.path;
+  if (format != null) {
+    try {
+      final compressedFile = await FlutterImageCompress.compressAndGetFile(
+        sourcePath,
+        dest,
+        quality: 80,
+        minWidth: 1920,
+        minHeight: 1080,
+        format: format,
+      );
+      if (compressedFile != null) return compressedFile.path;
+    } on UnimplementedError catch (error) {
+      writeLine('Image compression unavailable; copying original: $error');
+    } on Exception catch (error, stackTrace) {
+      writeLine(
+          'Image compression failed; copying original: $error\n$stackTrace');
     }
+  }
 
-    // Fallback if compression plugin doesn't produce file
+  try {
     await File(sourcePath).copy(dest);
     return dest;
-  } catch (_) {
-    // If compression fails (e.g. unsupported desktop platform), fallback to direct copy
-    try {
-      final docsDir = await getApplicationDocumentsDirectory();
-      final imagesDir = Directory(p.join(docsDir.path, 'note_images'));
-      await imagesDir.create(recursive: true);
-      final ext = p.extension(sourcePath);
-      final fallbackDest = p.join(imagesDir.path, '${DateTime.now().millisecondsSinceEpoch}$ext');
-      await File(sourcePath).copy(fallbackDest);
-      return fallbackDest;
-    } catch (_) {
-      return null;
-    }
+  } on FileSystemException catch (error, stackTrace) {
+    writeLine('Could not copy image into app storage: $error\n$stackTrace');
+    return null;
   }
 }
 
@@ -72,7 +80,12 @@ Future<void> pickAndInsertImage(
   final sourcePath = result.files.first.path;
   if (sourcePath == null) return;
 
-  final destPath = await copyImageToAppStorage(sourcePath);
+  String? destPath;
+  try {
+    destPath = await copyImageToAppStorage(sourcePath);
+  } on Exception catch (error, stackTrace) {
+    writeLine('Could not store selected image: $error\n$stackTrace');
+  }
   if (destPath == null) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -214,12 +227,10 @@ class _ResizableImageState extends State<_ResizableImage> {
     Widget img;
     if (path.startsWith('http://') || path.startsWith('https://')) {
       img = Image.network(path,
-          fit: BoxFit.contain,
-          errorBuilder: (_, __, ___) => _buildBroken());
+          fit: BoxFit.contain, errorBuilder: (_, __, ___) => _buildBroken());
     } else if (!kIsWeb) {
       img = Image.file(File(path.replaceFirst('file://', '')),
-          fit: BoxFit.contain,
-          errorBuilder: (_, __, ___) => _buildBroken());
+          fit: BoxFit.contain, errorBuilder: (_, __, ___) => _buildBroken());
     } else {
       img = _buildBroken();
     }
@@ -251,13 +262,15 @@ class _ResizableImageState extends State<_ResizableImage> {
   }
 
   Future<void> _showSizePicker(BuildContext context) async {
-    const base = ImageEmbedBuilder.baseWidth; // 320.0
+    final availableWidth = (MediaQuery.sizeOf(context).width - 32)
+        .clamp(80.0, double.infinity)
+        .toDouble();
     final options = <(String, double)>[
-      ('Tiny', (base * 0.33).roundToDouble()),
-      ('Mini', (base * 0.5).roundToDouble()),
-      ('Small', (base * 0.75).roundToDouble()),
-      ('Medium', base),
-      ('Large', (base * 1.25).roundToDouble()),
+      ('Tiny (80 × 80)', 80),
+      ('Small (¼ width)', (availableWidth * 0.25).roundToDouble()),
+      ('Medium (½ width)', (availableWidth * 0.5).roundToDouble()),
+      ('Large (¾ width)', (availableWidth * 0.75).roundToDouble()),
+      ('Full width', availableWidth),
     ];
     final chosen = await showModalBottomSheet<double>(
       context: context,
@@ -268,7 +281,10 @@ class _ResizableImageState extends State<_ResizableImage> {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                child: Text('Image size', style: Theme.of(ctx).textTheme.titleMedium),
+                child: Text(
+                  'Image size',
+                  style: Theme.of(ctx).textTheme.titleMedium,
+                ),
               ),
               for (final opt in options)
                 ListTile(
@@ -292,13 +308,15 @@ class _ResizableImageState extends State<_ResizableImage> {
   Widget build(BuildContext context) {
     final imageWidget = GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: widget.readOnly ? null : () => setState(() => _selected = !_selected),
+      onTap:
+          widget.readOnly ? null : () => setState(() => _selected = !_selected),
       onLongPress: widget.readOnly ? null : () => _showSizePicker(context),
       child: _buildImage(),
     );
 
     if (widget.readOnly) {
-      return Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: imageWidget);
+      return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6), child: imageWidget);
     }
 
     return Padding(
@@ -315,17 +333,23 @@ class _ResizableImageState extends State<_ResizableImage> {
               child: GestureDetector(
                 onTap: () => _showSizePicker(context),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.85),
+                    color: Theme.of(context)
+                        .colorScheme
+                        .primary
+                        .withValues(alpha: 0.85),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.photo_size_select_large, color: Colors.white, size: 14),
+                      Icon(Icons.photo_size_select_large,
+                          color: Colors.white, size: 14),
                       SizedBox(width: 4),
-                      Text('resize', style: TextStyle(color: Colors.white, fontSize: 11)),
+                      Text('resize',
+                          style: TextStyle(color: Colors.white, fontSize: 11)),
                     ],
                   ),
                 ),
@@ -364,12 +388,17 @@ Widget buildNoteImageThumbnail(String imagePath,
   Widget img;
 
   if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
-    img = Image.network(imagePath, width: size, height: size, fit: BoxFit.cover,
+    img = Image.network(imagePath,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
         errorBuilder: (_, __, ___) =>
             const Icon(Icons.broken_image_outlined, size: 24));
   } else if (!kIsWeb) {
     img = Image.file(File(imagePath.replaceFirst('file://', '')),
-        width: size, height: size, fit: BoxFit.cover,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
         errorBuilder: (_, __, ___) =>
             const Icon(Icons.image_outlined, size: 24));
   } else {

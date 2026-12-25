@@ -123,7 +123,7 @@ void main() {
     final today = DateTime.now();
     await tester.runAsync(() async {
       for (final entry in [
-        (today.subtract(const Duration(days: 2)), 'swim'),
+        (today.subtract(const Duration(days: 2)), 'sweep'),
         (today, 'walk'),
         (today.add(const Duration(days: 2)), 'sleep'),
       ]) {
@@ -141,7 +141,7 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 150)),
     );
     await tester.pump();
-    await tester.enterText(find.byType(TextField).first, 's');
+    await tester.enterText(find.byType(TextField).first, 'e');
     await tester.pump();
     expect(
       tester
@@ -183,7 +183,7 @@ void main() {
 
     await tester.tap(find.text('Föregående'));
     await tester.pump();
-    expect(find.text('swim'), findsOneWidget);
+    expect(find.text('sweep'), findsOneWidget);
     expect(
       tester
           .widget<TextButton>(

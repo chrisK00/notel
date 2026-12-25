@@ -67,6 +67,16 @@ class CategoryIcons {
     'language_outlined': Icons.language_outlined,
     'notifications_outlined': Icons.notifications_outlined,
     'podcasts_outlined': Icons.podcasts_outlined,
+    'check_box_outlined': Icons.check_box_outlined,
+    'delete_outline': Icons.delete_outline,
+    'close': Icons.close,
+    'medical_information_outlined': Icons.medical_information_outlined,
+    'fitness_center_outlined': Icons.fitness_center,
+    'timer_outlined': Icons.timer_outlined,
+    'note_alt_outlined': Icons.note_alt_outlined,
+    'task_alt': Icons.task_alt,
+    'inventory_2_outlined': Icons.inventory_2_outlined,
+    'self_care': Icons.spa_outlined,
   };
 
   static IconData forKey(String key) => all[key] ?? Icons.folder_outlined;

@@ -85,9 +85,10 @@ class _ActivityCalendarPageState extends State<ActivityCalendarPage> {
         if (_selectedActivity != null) {
           final selectedKey = _selectedActivity!.toLowerCase();
           final matchingEntries =
-              entries.where((entry) => entry.activityLabelKey == selectedKey);
-          _selectedActivity =
-              matchingEntries.isEmpty ? null : matchingEntries.first.activity;
+              entries.where((entry) => entry.activityKey == selectedKey);
+          _selectedActivity = matchingEntries.isEmpty
+              ? null
+              : matchingEntries.first.activityName;
         }
         _isLoading = false;
       });
@@ -125,7 +126,7 @@ class _ActivityCalendarPageState extends State<ActivityCalendarPage> {
   List<String> get _activities {
     final namesByKey = <String, String>{};
     for (final entry in _entries) {
-      namesByKey.putIfAbsent(entry.activityLabelKey, () => entry.activity);
+      namesByKey.putIfAbsent(entry.activityKey, () => entry.activityName);
     }
     return namesByKey.values.toList()
       ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
@@ -134,10 +135,12 @@ class _ActivityCalendarPageState extends State<ActivityCalendarPage> {
   bool _matchesActivityFilter(ActivityLogEntry entry) {
     final query = _activitySearchController.text.trim();
     if (query.isNotEmpty) {
-      return activityMatchesQuery(entry.activity, query);
+      return activityMatchesQuery(
+              '${entry.action.name} ${entry.activity}', query) ||
+          activityMatchesQuery(entry.activity, query);
     }
     return _selectedActivity == null ||
-        entry.activityLabelKey == _selectedActivity!.toLowerCase();
+        entry.activityKey == _selectedActivity!.toLowerCase();
   }
 
   List<ActivityLogEntry> get _visibleEntries {
@@ -321,7 +324,8 @@ class _ActivityCalendarPageState extends State<ActivityCalendarPage> {
                                 icon: const Icon(Icons.clear),
                               ),
                       ),
-                      onChanged: (_) => setState(() => _selectedActivity = null),
+                      onChanged: (_) =>
+                          setState(() => _selectedActivity = null),
                     ),
                   ),
                 ),

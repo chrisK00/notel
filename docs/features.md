@@ -150,17 +150,35 @@ The cache is refreshed in two places:
 
 ---
 
+## Unsaved note recovery
+
+When an edited note becomes inactive, hidden, or paused, the editor stores its title and body as a separate recovery draft in `Settings`; the saved note is not changed. On the next launch, the active note opens with a **Restore edits** or **Discard draft** prompt. Restored edits remain unsaved until the user explicitly saves them. **Ignore** in the back confirmation discards the draft; **Save** updates the note and removes the draft in one database transaction.
+
+Lifecycle callbacks are best-effort: edits made after the last background save can still be lost if the operating system kills the app before another callback runs.
+
+---
+
 ## File layout summary
 
 | File | Responsibility |
 |---|---|
 | `lib/note_page/image_embed.dart` | Storage helper, insertion helper, `ImageEmbedBuilder`, `_ResizableImage`, `firstImagePath`, `buildNoteImageThumbnail` |
 | `lib/note_page/note_text_toolbar.dart` | Toolbar button that calls `pickAndInsertImage` |
-| `lib/note_page/note_base_page.dart` | Registers `ImageEmbedBuilder`; `_coverImageButton`; `_cachedFirstImagePath` and `_refreshFirstImageCache` |
+| `lib/note_page/note_base_page.dart` | Registers `ImageEmbedBuilder`; `_coverImageButton`; `_cachedFirstImagePath`, `_refreshFirstImageCache`, and lifecycle recovery-draft saves |
 | `lib/home_page/home_page_repository.dart` | SQL `firstImagePath` column in every note query |
 | `lib/infrastructure/note.dart` | `Note.firstImagePath` nullable field |
+| `lib/note_page/note_page_repository.dart` | Transactional note saves and recovery-draft persistence |
+| `lib/main.dart` | Active-note restoration and the recovery prompt |
 | `lib/home_page/home_page.dart` | `noteRow()` reads `n.firstImagePath` and renders thumbnail |
 | `test/image_embed_test.dart` | Tests for `firstImagePath`, delta round-trip, embed builder, thumbnail widget, toolbar button |
+
+---
+
+## Backup image handling
+
+Backups include image files referenced by notes. JPEGs are saved in the backup at quality 70 and at most 1600 × 1600; PNGs retain transparency and are resized to the same maximum dimensions. Other formats are included unchanged. Compression failures fall back to the original image bytes, and the images stored with notes are never modified.
+
+The JSON payload is gzip-compressed and encrypted as binary data, avoiding the previous Base64 expansion. New backups use this compact format; existing encrypted text backups remain importable.
 
 ---
 

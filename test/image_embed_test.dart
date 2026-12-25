@@ -1,6 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notel/note_page/image_embed.dart';
@@ -22,6 +25,63 @@ Future<void> _drainQuillTimers(WidgetTester tester) async {
 // ---------------------------------------------------------------------------
 
 void main() {
+  test('copyImageToAppStorage preserves image formats and falls back safely',
+      () async {
+    final documentsDir =
+        await Directory.systemTemp.createTemp('notel_image_embed_test_');
+    addTearDown(() => documentsDir.delete(recursive: true));
+
+    const pathProviderChannel =
+        MethodChannel('plugins.flutter.io/path_provider');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(pathProviderChannel, (call) async {
+      if (call.method == 'getApplicationDocumentsDirectory') {
+        return documentsDir.path;
+      }
+      throw MissingPluginException(
+          'Unexpected path provider call: ${call.method}');
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathProviderChannel, null);
+    });
+
+    final previousPlatform = FlutterImageCompressPlatform.instance;
+    final fakePlatform = _FakeImageCompressPlatform();
+    FlutterImageCompressPlatform.instance = fakePlatform;
+    addTearDown(() {
+      FlutterImageCompressPlatform.instance = previousPlatform;
+    });
+
+    final source =
+        File('${documentsDir.path}${Platform.pathSeparator}alpha.PNG');
+    await source.writeAsBytes([1, 2, 3]);
+
+    final savedPath = await copyImageToAppStorage(source.path);
+
+    expect(fakePlatform.format, CompressFormat.png);
+    expect(savedPath, endsWith('.png'));
+
+    fakePlatform.failCompression = true;
+    final fallbackSource =
+        File('${documentsDir.path}${Platform.pathSeparator}fallback.png');
+    await fallbackSource.writeAsBytes([4, 5, 6]);
+    final fallbackPath = await copyImageToAppStorage(fallbackSource.path);
+
+    expect(fallbackPath, endsWith('.png'));
+    expect(await File(fallbackPath!).readAsBytes(), [4, 5, 6]);
+
+    fakePlatform.format = null;
+    final gifSource =
+        File('${documentsDir.path}${Platform.pathSeparator}animation.gif');
+    await gifSource.writeAsBytes([7, 8, 9]);
+    final gifPath = await copyImageToAppStorage(gifSource.path);
+
+    expect(fakePlatform.format, isNull);
+    expect(gifPath, endsWith('.gif'));
+    expect(await File(gifPath!).readAsBytes(), [7, 8, 9]);
+  });
+
   // ── firstImagePath unit tests ────────────────────────────────────────────
 
   group('firstImagePath', () {
@@ -482,4 +542,32 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await _drainQuillTimers(tester);
   });
+}
+
+class _FakeImageCompressPlatform extends FlutterImageCompressPlatform {
+  CompressFormat? format;
+  bool failCompression = false;
+
+  @override
+  Future<XFile?> compressAndGetFile(
+    String path,
+    String targetPath, {
+    int minWidth = 1920,
+    int minHeight = 1080,
+    int inSampleSize = 1,
+    int quality = 95,
+    int rotate = 0,
+    bool autoCorrectionAngle = true,
+    CompressFormat format = CompressFormat.jpeg,
+    bool keepExif = false,
+    int numberOfRetries = 5,
+  }) async {
+    this.format = format;
+    if (failCompression) throw UnimplementedError('Compression unavailable');
+    await File(path).copy(targetPath);
+    return XFile(targetPath);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

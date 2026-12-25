@@ -47,13 +47,26 @@ class TimerService extends ChangeNotifier {
   }
 
   void start() {
+    if (_running) return;
     if (_finished) reset();
+    if (_mode == TimerMode.countdown && _remainingSeconds <= 0) {
+      _finished = true;
+      _running = false;
+      _ticker?.cancel();
+      notifyListeners();
+      return;
+    }
     _running = true;
     _ticker?.cancel();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (_mode == TimerMode.countdown) {
         if (_remainingSeconds > 0) {
           _remainingSeconds--;
+          if (_remainingSeconds == 0) {
+            _finished = true;
+            _running = false;
+            _ticker?.cancel();
+          }
         } else {
           _finished = true;
           _running = false;
