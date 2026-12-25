@@ -86,6 +86,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(
+      find.text('Dark'),
+      100.0,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
     expect(find.text('Dark'), findsOneWidget);
     expect(find.text('Pure Black'), findsOneWidget);
     expect(find.text('Light'), findsOneWidget);

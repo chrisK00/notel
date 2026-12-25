@@ -42,6 +42,9 @@ class Db {
     if (oldVersion < 9) {
       await _version9(db);
     }
+    if (oldVersion < 10) {
+      await _version10(db);
+    }
   }
 
   static Future<void> _setupDatabase(Database db, int version) async {
@@ -57,6 +60,7 @@ class Db {
     await _version7(db);
     await _version8(db);
     await _version9(db);
+    await _version10(db);
   }
 
   static Future<void> _version2(Database db) async {
@@ -145,6 +149,15 @@ class Db {
     );
   }
 
+  static Future<void> _version10(Database db) async {
+    // Remove reply rows (parentId IS NOT NULL) — replies are no longer supported.
+    try {
+      await db.delete(commentTable, where: 'parentId IS NOT NULL');
+    } catch (_) {
+      // Table may not exist yet on fresh installs going through _setupDatabase.
+    }
+  }
+
   static Future initialize({bool useDebugDatabase = false}) async {
     final documentsDirectory = await getApplicationDocumentsDirectory();
     final dbName = useDebugDatabase ? debugDatabaseName : databaseName;
@@ -177,6 +190,7 @@ class Db {
       await _version7(db);
       await _version8(db);
       await _version9(db);
-    }, version: 9);
+      await _version10(db);
+    }, version: 10);
   }
 }

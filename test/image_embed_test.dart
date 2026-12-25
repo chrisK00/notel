@@ -352,7 +352,11 @@ void main() {
     );
     await _drainQuillTimers(tester);
 
-    expect(find.byTooltip('Insert image'), findsOneWidget);
+    // The image button lives inside the overflow (⋯) sheet — open it first.
+    await tester.tap(find.byTooltip('More options'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Image'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     await _drainQuillTimers(tester);

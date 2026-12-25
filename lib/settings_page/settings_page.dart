@@ -53,6 +53,7 @@ class _SettingsPageState extends State<SettingsPage> {
   double _previewFontSize = 14;
   double _previewTitleFontSize = 17;
   double _lastEditedOpacity = .85;
+  double _listItemSize = 18;
   bool _autoBackupEnabled = false;
   String _autoBackupDirectory = "";
   String _autoBackupPassword = "";
@@ -99,6 +100,10 @@ class _SettingsPageState extends State<SettingsPage> {
       StringSettings.lastEditedOpacityKey,
       StringSettings.fromMap,
     );
+    final listItemSize = await _settingsRepository.getOrNull(
+      StringSettings.listItemSizeKey,
+      StringSettings.fromMap,
+    );
     final autoDir = await _settingsRepository.getOrNull(
       StringSettings.autoBackupDirectoryKey,
       StringSettings.fromMap,
@@ -132,6 +137,7 @@ class _SettingsPageState extends State<SettingsPage> {
           (double.tryParse(lastEditedOpacity?.value ?? '') ?? .85)
               .clamp(0.0, 1.0)
               .toDouble();
+      _listItemSize = double.tryParse(listItemSize?.value ?? '') ?? 18;
       _autoBackupEnabled = autoEnabled?.value ?? false;
       _autoBackupDirectory = autoDir?.value ?? "";
       _autoBackupPassword = autoPass?.value ?? "";
@@ -162,6 +168,20 @@ class _SettingsPageState extends State<SettingsPage> {
       appBar: AppBar(
         title: const Text('Settings'),
         centerTitle: true,
+        actions: [
+          IconButton(
+            tooltip: 'Help',
+            icon: const Icon(Icons.help_outline),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const UserGuidePage(),
+                ),
+              );
+            },
+          ),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -211,82 +231,6 @@ class _SettingsPageState extends State<SettingsPage> {
                       : 'Full month name (e.g. November)'),
                   value: _shortMonthOnHomeSettings.value,
                   onChanged: toggleShortMonthOnHome,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          _sectionLabel('Appearance'),
-          Card(
-            child: Column(
-              children: [
-                RadioListTile<AppTheme>(
-                  secondary: const Icon(Icons.dark_mode_outlined),
-                  title: const Text('Dark'),
-                  subtitle: const Text('Charcoal dark appearance'),
-                  value: AppTheme.dark,
-                  groupValue: widget.currentTheme,
-                  onChanged: _selectAppTheme,
-                ),
-                const Divider(height: 1),
-                RadioListTile<AppTheme>(
-                  secondary: const Icon(Icons.brightness_2),
-                  title: const Text('Pure Black'),
-                  subtitle: const Text('Pitch black for OLED screens'),
-                  value: AppTheme.black,
-                  groupValue: widget.currentTheme,
-                  onChanged: _selectAppTheme,
-                ),
-                const Divider(height: 1),
-                RadioListTile<AppTheme>(
-                  secondary: const Icon(Icons.light_mode_outlined),
-                  title: const Text('Light'),
-                  subtitle: const Text('Bright appearance'),
-                  value: AppTheme.light,
-                  groupValue: widget.currentTheme,
-                  onChanged: _selectAppTheme,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          _sectionLabel('Text appearance'),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  title: Text('Preview text (${_previewFontSize.round()}px)'),
-                  subtitle: Slider(
-                    value: _previewFontSize,
-                    min: 12,
-                    max: 22,
-                    divisions: 10,
-                    onChanged: _setPreviewFontSize,
-                  ),
-                ),
-                ListTile(
-                  title: Text(
-                      'Preview title (${_previewTitleFontSize.round()}px)'),
-                  subtitle: Slider(
-                    value: _previewTitleFontSize,
-                    min: 14,
-                    max: 28,
-                    divisions: 14,
-                    onChanged: _setPreviewTitleFontSize,
-                  ),
-                ),
-                ListTile(
-                  title: Text(
-                      'Last edited opacity (${(_lastEditedOpacity * 100).round()}%)'),
-                  subtitle: Slider(
-                    value: _lastEditedOpacity,
-                    min: 0,
-                    max: 1,
-                    divisions: 20,
-                    onChanged: _setLastEditedOpacity,
-                  ),
                 ),
               ],
             ),
@@ -483,12 +427,98 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           const SizedBox(height: 16),
+
+          _sectionLabel('Text appearance'),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  title: Text('Preview text (${_previewFontSize.round()}px)'),
+                  subtitle: Slider(
+                    value: _previewFontSize,
+                    min: 12,
+                    max: 22,
+                    divisions: 10,
+                    onChanged: _setPreviewFontSize,
+                  ),
+                ),
+                ListTile(
+                  title: Text(
+                      'Preview title (${_previewTitleFontSize.round()}px)'),
+                  subtitle: Slider(
+                    value: _previewTitleFontSize,
+                    min: 14,
+                    max: 28,
+                    divisions: 14,
+                    onChanged: _setPreviewTitleFontSize,
+                  ),
+                ),
+                ListTile(
+                  title: Text(
+                      'Last edited opacity (${(_lastEditedOpacity * 100).round()}%)'),
+                  subtitle: Slider(
+                    value: _lastEditedOpacity,
+                    min: 0,
+                    max: 1,
+                    divisions: 20,
+                    onChanged: _setLastEditedOpacity,
+                  ),
+                ),
+                ListTile(
+                  title: Text('List item size (${_listItemSize.round()}px)'),
+                  subtitle: Slider(
+                    value: _listItemSize,
+                    min: 10,
+                    max: 32,
+                    divisions: 22,
+                    onChanged: _setListItemSize,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          _sectionLabel('Appearance'),
+          Card(
+            child: Column(
+              children: [
+                RadioListTile<AppTheme>(
+                  secondary: const Icon(Icons.dark_mode_outlined),
+                  title: const Text('Dark'),
+                  subtitle: const Text('Charcoal dark appearance'),
+                  value: AppTheme.dark,
+                  groupValue: widget.currentTheme,
+                  onChanged: _selectAppTheme,
+                ),
+                const Divider(height: 1),
+                RadioListTile<AppTheme>(
+                  secondary: const Icon(Icons.brightness_2),
+                  title: const Text('Pure Black'),
+                  subtitle: const Text('Pitch black for OLED screens'),
+                  value: AppTheme.black,
+                  groupValue: widget.currentTheme,
+                  onChanged: _selectAppTheme,
+                ),
+                const Divider(height: 1),
+                RadioListTile<AppTheme>(
+                  secondary: const Icon(Icons.light_mode_outlined),
+                  title: const Text('Light'),
+                  subtitle: const Text('Bright appearance'),
+                  value: AppTheme.light,
+                  groupValue: widget.currentTheme,
+                  onChanged: _selectAppTheme,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // User guide link at the bottom
           Card(
             child: ListTile(
               leading: const Icon(Icons.menu_book_outlined),
               title: const Text('Användarguide'),
-              subtitle: const Text(
-                  'Kom igång med anteckningar, kategorier och säkerhetskopior'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () {
                 Navigator.push(
@@ -858,7 +888,6 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-
   Future<void> _setPreviewFontSize(double value) async {
     setState(() => _previewFontSize = value);
     await _settingsRepository.insertOrUpdate(
@@ -883,6 +912,16 @@ class _SettingsPageState extends State<SettingsPage> {
       StringSettings.lastEditedOpacityKey,
       () =>
           StringSettings(StringSettings.lastEditedOpacityKey, value.toString())
+              .toMap(),
+    );
+  }
+
+  Future<void> _setListItemSize(double value) async {
+    setState(() => _listItemSize = value);
+    await _settingsRepository.insertOrUpdate(
+      StringSettings.listItemSizeKey,
+      () =>
+          StringSettings(StringSettings.listItemSizeKey, value.toString())
               .toMap(),
     );
   }

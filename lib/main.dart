@@ -42,13 +42,10 @@ void main() {
     WidgetsFlutterBinding.ensureInitialized();
     if (Platform.isWindows) {
       sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
     }
-
-// TODO fÃ¶rsiktig pÃ¥ att kÃ¶ra detta pÃ¥ existerande machine, kan ta bort DBn!! borde dÃ¶pa om appen if in debug
-    databaseFactory = databaseFactoryFfi;
     await Db.initialize(useDebugDatabase: kDebugMode);
 
-// TODO comment if running this locally
     if (kDebugMode) {
       log('Db seed');
       await DebugUtil.seedDatabase();
@@ -153,6 +150,11 @@ class _AppState extends State<App> {
   Widget build(BuildContext context) {
     final darkTheme = ThemeData.dark(useMaterial3: true).copyWith(
       scaffoldBackgroundColor: const Color.fromARGB(255, 40, 40, 40),
+      textSelectionTheme: const TextSelectionThemeData(
+        cursorColor: Color(0xFF9E8FD0),
+        selectionColor: Color.fromARGB(80, 124, 77, 255),
+        selectionHandleColor: Color(0xFF9E8FD0),
+      ),
     );
     final blackTheme = ThemeData.dark(useMaterial3: true).copyWith(
       scaffoldBackgroundColor: Colors.black,
@@ -178,10 +180,20 @@ class _AppState extends State<App> {
         brightness: Brightness.dark,
         surface: const Color.fromARGB(255, 20, 20, 20),
       ),
+      textSelectionTheme: const TextSelectionThemeData(
+        cursorColor: Color(0xFF9E8FD0),
+        selectionColor: Color.fromARGB(80, 124, 77, 255),
+        selectionHandleColor: Color(0xFF9E8FD0),
+      ),
     );
     final lightTheme = ThemeData(
       colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
       useMaterial3: true,
+      textSelectionTheme: const TextSelectionThemeData(
+        cursorColor: Colors.deepPurple,
+        selectionColor: Color.fromARGB(80, 103, 58, 183),
+        selectionHandleColor: Colors.deepPurple,
+      ),
     );
 
     return MaterialApp(
@@ -247,7 +259,7 @@ class _AppState extends State<App> {
         BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
         BottomNavigationBarItem(icon: Icon(Icons.folder_outlined), label: 'Categories'),
         BottomNavigationBarItem(
-            icon: Icon(Icons.calendar_month_outlined), label: 'Kalender'),
+            icon: Icon(Icons.calendar_month_outlined), label: 'Calendar'),
         BottomNavigationBarItem(icon: Icon(Icons.settings), label: 'Settings'),
       ],
     );

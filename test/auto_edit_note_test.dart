@@ -271,15 +271,14 @@ void main() {
       quillWidget.configurations.controller.document.length - 1,
     );
     expect(quillWidget.focusNode.hasFocus, isTrue);
-    final saveButtonOpacity = tester.widget<Opacity>(
-      find
-          .ancestor(
-            of: find.byIcon(Icons.save),
-            matching: find.byType(Opacity),
-          )
-          .first,
+    final saveButtonIcon = tester.widget<Icon>(
+      find.byIcon(Icons.save),
     );
-    expect(saveButtonOpacity.opacity, 0);
+    // No unsaved changes — icon should be dim (not primary colour).
+    expect(
+      saveButtonIcon.color,
+      isNot(Theme.of(tester.element(find.byIcon(Icons.save))).colorScheme.primary),
+    );
 
     final controller = quillWidget.configurations.controller;
     final insertPos = controller.selection.baseOffset;
@@ -291,15 +290,14 @@ void main() {
     );
     await tester.pump();
 
-    final changedSaveButtonOpacity = tester.widget<Opacity>(
-      find
-          .ancestor(
-            of: find.byIcon(Icons.save),
-            matching: find.byType(Opacity),
-          )
-          .first,
+    final changedSaveButtonIcon = tester.widget<Icon>(
+      find.byIcon(Icons.save),
     );
-    expect(changedSaveButtonOpacity.opacity, 1);
+    // Has unsaved changes — icon should be primary colour.
+    expect(
+      changedSaveButtonIcon.color,
+      Theme.of(tester.element(find.byIcon(Icons.save))).colorScheme.primary,
+    );
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 50));

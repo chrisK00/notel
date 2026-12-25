@@ -31,18 +31,6 @@ void main() {
             .execute("CREATE TABLE Settings(id TEXT PRIMARY KEY, value TEXT)");
         await db.execute(
             "CREATE TABLE Category(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)");
-        await db.execute('''
-          CREATE TABLE NoteComment(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            noteId INTEGER NOT NULL,
-            parentId INTEGER,
-            quotedText TEXT NOT NULL,
-            startOffset INTEGER NOT NULL,
-            endOffset INTEGER NOT NULL,
-            body TEXT NOT NULL,
-            createdAt TEXT NOT NULL
-          )
-        ''');
       },
     );
     Db.instance = db;
@@ -84,16 +72,6 @@ void main() {
     // Create test category and note
     final cat = await CategoryRepository.create('Health');
     final note = await NotePageRepository.createNote(categoryId: cat.id);
-    await db.insert('NoteComment', {
-      'noteId': note.id,
-      'parentId': null,
-      'quotedText': 'exercise',
-      'startOffset': 0,
-      'endOffset': 8,
-      'body': 'Try this variation.',
-      'createdAt': DateTime.now().toIso8601String(),
-    });
-
     // Perform backup
     final backupFile =
         await AutoBackupService.performAutoBackup(repo: settingsRepo);
@@ -110,10 +88,9 @@ void main() {
     final decrypted = SimpleEncryptor.decrypt(encryptedContent, 'secret123');
     final Map<String, dynamic> payload = jsonDecode(decrypted);
 
-    expect(payload['version'], 1);
+    expect(payload['version'], 2);
     expect((payload['categories'] as List).length, 1);
     expect((payload['notes'] as List).length, 1);
-    expect((payload['comments'] as List).length, 1);
 
     // Now shouldPerformAutoBackup should be false (since backup just ran)
     final shouldRunAgain =

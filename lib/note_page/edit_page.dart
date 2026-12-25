@@ -35,7 +35,9 @@ class _EditPageState extends NoteBasePage<EditPage> {
       if (note.displayText.isNotEmpty) {
         try {
           final json = jsonDecode(note.displayText);
-          controller.document = Document.fromJson(json);
+          controller.document = Document.fromJson(
+            NoteBasePage.sanitizeDelta(json as List<dynamic>),
+          );
         } catch (_) {}
       }
       if (widget.highlightQuery != null) {
@@ -65,7 +67,8 @@ class _EditPageState extends NoteBasePage<EditPage> {
 
     try {
       final json = jsonDecode(note.displayText);
-      final newDoc = Document.fromJson(json);
+      final newDoc =
+          Document.fromJson(NoteBasePage.sanitizeDelta(json as List<dynamic>));
       if (controller.document.toPlainText() != newDoc.toPlainText()) {
         setState(() {
           controller.document = newDoc;

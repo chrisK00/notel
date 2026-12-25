@@ -1,6 +1,5 @@
 import 'package:notel/infrastructure/db.dart';
 import 'package:notel/infrastructure/date_only.dart';
-import 'package:notel/infrastructure/note_comment_repository.dart';
 
 import '../infrastructure/note.dart';
 import '../infrastructure/settings_repository.dart';
@@ -13,7 +12,6 @@ class NotePageRepository {
   }
 
   static Future deleteNote(int noteId) async {
-    await NoteCommentRepository.deleteForNote(noteId);
     await Db.instance
         .delete(Db.noteTable, where: 'id = ?', whereArgs: [noteId]);
   }

@@ -35,7 +35,7 @@ class UserGuidePage extends StatelessWidget {
             icon: Icons.fitness_center,
             children: [
               Text(
-                  'Skapa en anteckning per pass, eller en per vecka om du vill samla flera pass. Skriv datum och passets namn i titeln. Lägg övningar, set, repetitioner och vikt i innehållet. Vill du hålla anteckningen kompakt? Tryck på träningsikonen i verktygsfältet för ett expanderbart övningskort.'),
+                  'Skapa en anteckning per pass, eller en per vecka om du vill samla flera pass. Skriv datum och passets namn i titeln. Använd rubriker (Rubrik 2 eller 3) för övningsnamn, vanliga rader eller punktlistor för set, repetitioner och vikt, samt horisontella avdelare (―) mellan övningar för visuell separation.'),
               _CopyableExample(
                 text: 'Helkropp – 2026-11-18\n'
                     'Känsla: bra\n'
@@ -151,8 +151,7 @@ class UserGuidePage extends StatelessWidget {
               Text(
                   'Tryck på bildikonen i verktygsfältet för att infoga en bild i anteckningstexten. Tryck på bilden för att markera den och dra i kanten för att ändra storleken. Bilder ingår inte i säkerhetskopian.'),
               Text(
-                  'Markera ett ord eller en fras och tryck på Comments för att starta en kommentarstråd. Du kan svara direkt i tråden.'),
-              Text('På mobil öppnas länkens meny med ett långt tryck.'),
+                  'På mobil öppnas länkens meny med ett långt tryck.'),
               Text(
                   'I Settings kan du aktivera automatisk redigering av befintliga anteckningar och välja en genväg som infogar aktuell tid. Under Custom Shortcuts sparas ändringar direkt utan att du behöver trycka Spara två gånger.'),
             ],

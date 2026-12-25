@@ -1041,6 +1041,31 @@ class _HomePageState extends State<HomePage> {
     return content.trim();
   }
 
+  /// Extracts plain text from Quill delta JSON, filtering out image embeds.
+  String _extractPreviewText(String content) {
+    try {
+      final decoded = jsonDecode(content);
+      if (decoded is List) {
+        final strings = <String>[];
+        for (final op in decoded) {
+          if (op is Map) {
+            final insert = op['insert'];
+            if (insert is String) {
+              strings.add(insert);
+            }
+            // Skip Map inserts (images, dividers, exercises, etc.)
+          }
+        }
+        return strings.join();
+      }
+    } on FormatException {
+      // content is a pre-extracted SQL preview string — strip any serialised
+      // embed tokens (e.g. {"image":"..."}) that the SQL included.
+      return content.replaceAll(RegExp(r'\{"[^"]+":"[^"]*"\}'), '');
+    }
+    return content;
+  }
+
   void _showNoteDetails(NotesProvider provider, Note note) {
     final category = provider.categories
         .where((category) => category.id == note.categoryId)
@@ -1090,8 +1115,8 @@ class _HomePageState extends State<HomePage> {
       constraints: BoxConstraints(minHeight: categoryWithoutNoteDate ? 77 : 72),
       child: Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: showNoteDate ? 16 : (imagePath != null ? 12 : 20),
-          vertical: showNoteDate ? 8 : (imagePath != null ? 10 : 20),
+          horizontal: showNoteDate ? 16 : 8,
+          vertical: showNoteDate ? 8 : 10,
         ),
         child: IntrinsicHeight(
           child: Row(
@@ -1142,9 +1167,12 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ),
                 const SizedBox(width: 12),
-              ] else if (imagePath != null) ...[
-                buildNoteImageThumbnail(imagePath, size: 56),
-                const SizedBox(width: 12),
+              ] else if (categoryWithoutNoteDate) ...[
+                if (imagePath != null)
+                  buildNoteImageThumbnail(imagePath, size: 44)
+                else
+                  const SizedBox(width: 44, height: 44),
+                const SizedBox(width: 8),
               ],
               Expanded(
                 child: Column(
@@ -1157,7 +1185,7 @@ class _HomePageState extends State<HomePage> {
                             ? _highlightedText(
                                 _hideNoteTextSettings.value
                                     ? ''
-                                    : n.displayText,
+                                    : _extractPreviewText(n.displayText),
                                 _activeQuery,
                                 overflow: TextOverflow.ellipsis,
                                 maxLines: 2,
@@ -1434,7 +1462,7 @@ class _HomePageState extends State<HomePage> {
                   final t = templates[index];
                   final label = t.title?.trim().isNotEmpty == true
                       ? t.title!
-                      : t.displayText.trim();
+                      : _extractPreviewText(t.displayText);
                   return ListTile(
                     leading: const Icon(Icons.description_outlined),
                     title: Text(

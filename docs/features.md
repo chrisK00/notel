@@ -36,7 +36,6 @@ The `{"image": "/path"}` delta format is flutter_quill's standard image op — f
 QuillEditor (note_base_page.dart)
   └─ embedBuilders: [
        SectionDividerEmbedBuilder(),
-       ExerciseEmbedBuilder(),
        ImageEmbedBuilder(),          ← registered here
      ]
 
@@ -172,7 +171,6 @@ The cache is refreshed in two places:
 | Advanced search (`contains:`, `date:`, `title:`, `\|\|`, `&&`, `-exclude`) | `lib/search/search_query_parser.dart` |
 | Activity calendar | `lib/activity_log/activity_calendar_page.dart` |
 | Section divider embed | `lib/note_page/section_divider.dart` |
-| Exercise embed | `lib/note_page/exercise_embed.dart` |
 | Encrypted export/import | `lib/settings_page/settings_page.dart` + `lib/utils/simple_encryptor.dart` |
 | Auto-backup | `lib/infrastructure/auto_backup_service.dart` |
 | Category icons & colours | `lib/infrastructure/category_icons.dart` |
