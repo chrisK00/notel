@@ -189,6 +189,39 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
   });
 
+  testWidgets('editor text uses theme typography, not inherited styling',
+      (tester) async {
+    final theme = ThemeData.dark(useMaterial3: true);
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => NotesProvider(),
+        child: MaterialApp(
+          theme: theme,
+          home: DefaultTextStyle(
+            style: const TextStyle(
+              color: Colors.red,
+              fontFamily: 'monospace',
+            ),
+            child: const EditPage(noteId: 1),
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(() async {
+      await Future.delayed(const Duration(milliseconds: 150));
+    });
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final quillWidget = tester.widget<QuillEditor>(find.byType(QuillEditor));
+    final paragraphStyle =
+        quillWidget.configurations.customStyles!.paragraph!.style;
+    expect(paragraphStyle.color, theme.colorScheme.onSurface);
+    expect(paragraphStyle.fontFamily, theme.textTheme.bodyMedium?.fontFamily);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 50));
+  });
+
   testWidgets('Tapping on text in EditPage focuses editor and places cursor',
       (tester) async {
     await tester.pumpWidget(

@@ -781,7 +781,14 @@ abstract class NoteBasePage<T extends StatefulWidget> extends State<T> {
     final defaults = DefaultStyles.getInstance(context);
     final paragraph = defaults.paragraph!;
     final lists = defaults.lists!;
-    final paragraphStyle = paragraph.style.copyWith(fontSize: _editorFontSize);
+    final theme = Theme.of(context);
+    final paragraphStyle =
+        (theme.textTheme.bodyMedium ?? const TextStyle()).copyWith(
+      fontSize: _editorFontSize,
+      height: paragraph.style.height,
+      decoration: paragraph.style.decoration,
+      color: theme.colorScheme.onSurface,
+    );
     return defaults.merge(
       DefaultStyles(
         paragraph: DefaultTextBlockStyle(
