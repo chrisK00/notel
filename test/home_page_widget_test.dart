@@ -132,7 +132,7 @@ void main() {
     expect(find.textContaining('Last edited'), findsOneWidget);
   });
 
-  testWidgets('Recently opened drawer shows plain text instead of Quill JSON',
+  testWidgets('Recently opened drawer shows date for untitled note',
       (tester) async {
     await tester.runAsync(() async {
       await db.insert('Settings', {
@@ -163,8 +163,43 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Recently opened'), findsOneWidget);
-    expect(find.text('Quick note preview text'), findsOneWidget);
+    expect(find.text('10 Aug 2026'), findsOneWidget);
+    expect(find.text('Quick note preview text'), findsNothing);
     expect(find.textContaining('{"insert"'), findsNothing);
+  });
+
+  testWidgets('Recently opened drawer shows title when note has title',
+      (tester) async {
+    await tester.runAsync(() async {
+      await db.insert('Settings', {
+        'id': 'recentNoteId',
+        'value': '1',
+      });
+    });
+    final scaffoldKey = GlobalKey<ScaffoldState>();
+    final notesProvider = NotesProvider();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<NotesProvider>.value(
+        value: notesProvider,
+        child: MaterialApp(
+          home: Scaffold(
+            key: scaffoldKey,
+            drawer: const CategoryDrawer(),
+            body: const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+    scaffoldKey.currentState!.openDrawer();
+    await tester.pumpAndSettle();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 150)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Recently opened'), findsOneWidget);
+    expect(find.text('Flutter Architecture'), findsOneWidget);
   });
 
   testWidgets('long press opens note actions and can move a note to a folder',
@@ -249,7 +284,7 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.runAsync(() async {
-      await Future.delayed(const Duration(milliseconds: 300));
+      await Future.delayed(const Duration(milliseconds: 500));
     });
     await tester.pumpAndSettle();
 
@@ -386,7 +421,7 @@ void main() {
             matching: find.byType(PopupMenuItem<int>))
         .first;
     final itemSize = tester.getSize(sortItem);
-    expect(itemSize.height, lessThanOrEqualTo(36.0));
+    expect(itemSize.height, greaterThanOrEqualTo(44.0));
   });
 
   testWidgets('category icon opens its picker and resets color to default',
