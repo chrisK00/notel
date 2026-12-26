@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:notel/home_page/home_page_repository.dart';
 import 'package:notel/infrastructure/auto_backup_service.dart';
@@ -1035,13 +1036,70 @@ class _SettingsPageState extends State<SettingsPage> {
       final from = DateOnly.fromDateTime(range.start);
       final to = DateOnly.fromDateTime(range.end);
       final content = await SettingsPageRepository.exportNotesAsText(from, to);
+      final fileName = 'notel_export_${from}_to_$to.txt';
+      if (!mounted) return;
 
-      final result = await Share.share(
-        content,
-        subject: 'notel_export_${from}_to_$to',
+      final action = await showModalBottomSheet<String>(
+        context: context,
+        builder: (sheetContext) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.share),
+                title: const Text('Share .txt file'),
+                subtitle: const Text('Best for Drive, Gemini & long exports'),
+                onTap: () => Navigator.pop(sheetContext, 'share_file'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.download),
+                title: const Text('Save .txt file'),
+                subtitle: const Text('Save directly to device storage'),
+                onTap: () => Navigator.pop(sheetContext, 'save_file'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.copy),
+                title: const Text('Copy text'),
+                subtitle: const Text('Copy all exported text to clipboard'),
+                onTap: () => Navigator.pop(sheetContext, 'copy'),
+              ),
+            ],
+          ),
+        ),
       );
-      if (mounted && result.status == ShareResultStatus.success) {
-        setState(() => _message = 'Text export complete');
+      if (action == null || !mounted) return;
+
+      if (action == 'share_file') {
+        final targetDir = await getTemporaryDirectory();
+        await for (final entity in targetDir.list()) {
+          if (entity is File &&
+              entity.path.split(Platform.pathSeparator).last.startsWith('notel_export_')) {
+            await entity.delete();
+          }
+        }
+        final file = File('${targetDir.path}/$fileName');
+        await file.writeAsString(content);
+        final result = await Share.shareXFiles(
+          [XFile(file.path, mimeType: 'text/plain')],
+          subject: fileName,
+        );
+        if (mounted && result.status == ShareResultStatus.success) {
+          setState(() => _message = 'Text export complete');
+        }
+      } else if (action == 'save_file') {
+        final savedPath = await FilePicker.platform.saveFile(
+          dialogTitle: 'Save export',
+          fileName: fileName,
+          bytes: utf8.encode(content),
+        );
+        if (mounted && savedPath != null) {
+          setState(() => _message = 'Saved $fileName');
+        }
+      } else if (action == 'copy') {
+        await Clipboard.setData(ClipboardData(text: content));
+        if (mounted) {
+          setState(() => _message = 'Copied export to clipboard');
+        }
       }
     } catch (e) {
       if (mounted) {

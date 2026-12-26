@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:notel/console.dart';
+import 'package:notel/infrastructure/date_only.dart';
 import 'package:notel/infrastructure/db.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -15,6 +16,73 @@ class SettingsPageRepository {
 
   static Future<List<Map<String, Object?>>> getCategories() async {
     return await Db.instance.query(Db.categoryTable);
+  }
+
+  /// Exports diary notes (non-category) within [from]..[to] (inclusive) as plain text.
+  static Future<String> exportNotesAsText(DateOnly from, DateOnly to) async {
+    final notes = await getNotes();
+
+    final matching = <({DateOnly date, int id, Map<String, Object?> row})>[];
+    for (final row in notes) {
+      if (row['categoryId'] != null) continue;
+      final rawDate = row['date'] as String?;
+      if (rawDate == null || rawDate.isEmpty) continue;
+      final parsed = DateOnly.parse(rawDate);
+      if (parsed.compareTo(from) < 0 || parsed.compareTo(to) > 0) continue;
+      matching.add((date: parsed, id: (row['id'] as int?) ?? 0, row: row));
+    }
+    matching.sort((a, b) {
+      final cmp = a.date.compareTo(b.date);
+      return cmp != 0 ? cmp : a.id.compareTo(b.id);
+    });
+
+    final buf = StringBuffer()
+      ..writeln('# Notel Export ($from to $to)')
+      ..writeln();
+
+    for (final item in matching) {
+      final row = item.row;
+      final title = (row['title'] as String?)?.trim();
+      final headerParts = <String>[item.date.toString()];
+      if (title != null && title.isNotEmpty) headerParts.add(title);
+
+      buf.writeln('## ${headerParts.join(' — ')}');
+      buf.writeln();
+      final body = _deltaToPlainText(row['text'] as String? ?? '').trim();
+      if (body.isNotEmpty) {
+        buf.writeln(body);
+        buf.writeln();
+      }
+      buf.writeln('---');
+      buf.writeln();
+    }
+
+    return buf.toString();
+  }
+
+  static String _deltaToPlainText(String rawText) {
+    if (rawText.isEmpty) return '';
+    try {
+      final decoded = jsonDecode(rawText);
+      if (decoded is List) {
+        final buf = StringBuffer();
+        for (final op in decoded) {
+          if (op is! Map) continue;
+          final insert = op['insert'];
+          if (insert is String) {
+            buf.write(insert);
+          } else if (insert is Map) {
+            if (insert.containsKey('image')) {
+              buf.write('[image]');
+            } else if (insert.containsKey('divider')) {
+              buf.write('---');
+            }
+          }
+        }
+        return buf.toString();
+      }
+    } catch (_) {}
+    return rawText;
   }
 
   /// Collects all image paths referenced in note JSON blobs,
