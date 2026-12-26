@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:notel/home_page/home_page_repository.dart';
 import 'package:notel/infrastructure/auto_backup_service.dart';
+import 'package:notel/infrastructure/date_only.dart';
 import 'package:notel/infrastructure/db.dart';
 import 'package:notel/infrastructure/editor_shortcut.dart';
 import 'package:notel/infrastructure/settings_repository.dart';
@@ -50,6 +51,8 @@ class _SettingsPageState extends State<SettingsPage> {
       BoolSettings(BoolSettings.shortMonthOnHomeKey, false);
   var _autoEditExistingNotesSettings =
       BoolSettings(BoolSettings.autoEditExistingNotesKey, false);
+  var _restoreActiveNoteSettings =
+      BoolSettings(BoolSettings.restoreActiveNoteKey, true);
   double _previewFontSize = 14;
   double _previewTitleFontSize = 17;
   double _lastEditedOpacity = .85;
@@ -88,6 +91,10 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     final autoEdit = await _settingsRepository.getOrNull(
       BoolSettings.autoEditExistingNotesKey,
+      BoolSettings.fromMap,
+    );
+    final restoreActiveNote = await _settingsRepository.getOrNull(
+      BoolSettings.restoreActiveNoteKey,
       BoolSettings.fromMap,
     );
     final shortMonth = await _settingsRepository.getOrNull(
@@ -141,6 +148,9 @@ class _SettingsPageState extends State<SettingsPage> {
       if (showModified != null) _showLastModifiedSettings = showModified;
       if (shortMonth != null) _shortMonthOnHomeSettings = shortMonth;
       if (autoEdit != null) _autoEditExistingNotesSettings = autoEdit;
+      if (restoreActiveNote != null) {
+        _restoreActiveNoteSettings = restoreActiveNote;
+      }
       _previewFontSize = double.tryParse(previewSize?.value ?? '') ?? 14;
       _previewTitleFontSize = double.tryParse(titleSize?.value ?? '') ?? 17;
       _lastEditedOpacity =
@@ -246,6 +256,15 @@ class _SettingsPageState extends State<SettingsPage> {
                   value: _shortMonthOnHomeSettings.value,
                   onChanged: toggleShortMonthOnHome,
                 ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: const Icon(Icons.history),
+                  title: const Text('Auto-Open Last Note'),
+                  subtitle:
+                      const Text('Open the most recently opened note on launch'),
+                  value: _restoreActiveNoteSettings.value,
+                  onChanged: toggleRestoreActiveNote,
+                ),
               ],
             ),
           ),
@@ -261,29 +280,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   subtitle: const Text('Start editing as soon as a note opens'),
                   value: _autoEditExistingNotesSettings.value,
                   onChanged: toggleAutoEditExistingNotes,
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  title: Text(
-                      'Default editor text (${_editorFontSize.round()}px)'),
-                  subtitle: Slider(
-                    value: _editorFontSize,
-                    min: 12,
-                    max: 30,
-                    divisions: 18,
-                    onChanged: _setEditorFontSize,
-                  ),
-                ),
-                ListTile(
-                  title: Text(
-                      'Space between rows (${_editorRowSpacing.round()}px)'),
-                  subtitle: Slider(
-                    value: _editorRowSpacing,
-                    min: 0,
-                    max: 12,
-                    divisions: 12,
-                    onChanged: _setEditorRowSpacing,
-                  ),
                 ),
                 const Divider(height: 1),
                 ListTile(
@@ -352,6 +348,14 @@ class _SettingsPageState extends State<SettingsPage> {
                       subtitle: const Text('Save an encrypted .bin file'),
                       trailing: const Icon(Icons.arrow_forward_ios, size: 16),
                       onTap: exportNotes,
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.text_snippet_outlined),
+                      title: const Text('Export Notes as Text (Date Range)'),
+                      subtitle: const Text('Share or copy plain text for AI'),
+                      trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                      onTap: exportNotesText,
                     ),
                     const Divider(height: 1),
                     ListTile(
@@ -469,6 +473,28 @@ class _SettingsPageState extends State<SettingsPage> {
           Card(
             child: Column(
               children: [
+                ListTile(
+                  title: Text(
+                      'Default editor text (${_editorFontSize.round()}px)'),
+                  subtitle: Slider(
+                    value: _editorFontSize,
+                    min: 12,
+                    max: 30,
+                    divisions: 18,
+                    onChanged: _setEditorFontSize,
+                  ),
+                ),
+                ListTile(
+                  title: Text(
+                      'Space between rows (${_editorRowSpacing.round()}px)'),
+                  subtitle: Slider(
+                    value: _editorRowSpacing,
+                    min: 0,
+                    max: 12,
+                    divisions: 12,
+                    onChanged: _setEditorRowSpacing,
+                  ),
+                ),
                 ListTile(
                   title: Text('Preview text (${_previewFontSize.round()}px)'),
                   subtitle: Slider(
@@ -925,6 +951,14 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  Future<void> toggleRestoreActiveNote(bool value) async {
+    setState(() => _restoreActiveNoteSettings.value = value);
+    await _settingsRepository.insertOrUpdate(
+      _restoreActiveNoteSettings.id,
+      _restoreActiveNoteSettings.toMap,
+    );
+  }
+
   Future<void> _setPreviewFontSize(double value) async {
     setState(() => _previewFontSize = value);
     await _settingsRepository.insertOrUpdate(
@@ -982,6 +1016,38 @@ class _SettingsPageState extends State<SettingsPage> {
       () => StringSettings(StringSettings.listItemSizeKey, value.toString())
           .toMap(),
     );
+  }
+
+  Future<void> exportNotesText() async {
+    try {
+      final now = DateTime.now();
+      final range = await showDateRangePicker(
+        context: context,
+        firstDate: DateTime(2000),
+        lastDate: DateTime(now.year, now.month, now.day),
+        initialDateRange: DateTimeRange(
+          start: now.subtract(const Duration(days: 7)),
+          end: DateTime(now.year, now.month, now.day),
+        ),
+      );
+      if (range == null || !mounted) return;
+
+      final from = DateOnly.fromDateTime(range.start);
+      final to = DateOnly.fromDateTime(range.end);
+      final content = await SettingsPageRepository.exportNotesAsText(from, to);
+
+      final result = await Share.share(
+        content,
+        subject: 'notel_export_${from}_to_$to',
+      );
+      if (mounted && result.status == ShareResultStatus.success) {
+        setState(() => _message = 'Text export complete');
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _message = 'Error: ${e.toString()}');
+      }
+    }
   }
 
   Future<void> exportNotes() async {
